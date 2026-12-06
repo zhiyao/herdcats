@@ -1,10 +1,11 @@
-Herdcats Bridge __BRIDGE_VERSION__ — Cursor slash commands and Pi history
+Herdcats Bridge __BRIDGE_VERSION__ — progressive Pi history and accurate errors
 
 Herdcats Bridge (`herdcats-bridge`) is the optional companion on your SSH computer that powers Claude, Codex, Agy, Pi and Cursor Agent Timelines in Herdcats.
 
-Changes since 0.6.0:
-- Cursor Agent slash commands such as /clear, /new and /model now reach the composer and run, instead of being refused with slash_command_refused. Older bridges still refuse them, and the app tells you to update the Bridge or use Terminal.
-- Pi Timeline can load earlier history in pages. See the Pi conversations guide for how to browse history and when to switch to Terminal.
+Changes since 0.6.1:
+- Ships the updated Pi extension under a distinct bridge version, allowing existing 0.6.1 installations to receive the progressive-history bundle through the app updater.
+- Pi Timeline loads earlier history in bounded pages and preserves verified history during transient reload interruptions.
+- Preserves Pi state-size errors instead of reporting every extension failure as unavailable. An individual oversized record can still exceed the frame limit.
 
 Install or update on the SSH computer running Herdr and your agents:
 
