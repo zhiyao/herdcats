@@ -13,8 +13,6 @@ struct AgentBridgeSetupView: View {
     /// then offers manual setup only and no in-app install.
     var installAvailable: Bool = true
     var dismissLabel: String = "Use Terminal for now"
-    /// Machine-level updates have no agent; Pi users still need the new extension.
-    var showsPiExtensionReminder: Bool = false
     var installedLabel: String = "Open Timeline"
     let isChecking: Bool
     let feedback: String?
@@ -74,12 +72,6 @@ struct AgentBridgeSetupView: View {
                                 .font(.jost(.subheadline)).foregroundStyle(Theme.textMuted)
                                 .accessibilityIdentifier("timeline-setup-manual-only")
                         }
-                        if agent == "pi" || showsPiExtensionReminder {
-                            Text("If you use Pi: the bridge installer does not update the Herdcats Pi extension. Download the extension from this release, replace the installed files, then run `/reload` in Pi. Reloading the old files does not apply the update.")
-                                .font(.jost(.subheadline)).foregroundStyle(Theme.textMuted)
-                            Link("Pi extension setup", destination: URL(string: "https://github.com/zhiyao/herdcats/releases/tag/herdcats-bridge-v\(pinnedVersion)")!)
-                                .font(.jost(.subheadline))
-                        }
                     } else {
                         Image(systemName: "calendar.day.timeline.left")
                             .font(.system(size: 36)).foregroundStyle(Theme.text)
@@ -117,12 +109,6 @@ struct AgentBridgeSetupView: View {
                         .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 18))
                         Text("Tapping Install downloads the pinned Herdcats Bridge release and verifies its checksum before running the installer. No sudo, background service, or agent hooks are required.")
                             .font(.jost(.subheadline)).foregroundStyle(Theme.textMuted)
-                        if agent == "pi" {
-                            Text("Pi also requires the Herdcats Pi extension in this pane’s Pi TUI. The bridge installer does not install or enable the extension.")
-                                .font(.jost(.subheadline)).foregroundStyle(Theme.textMuted)
-                            Link("Pi extension setup", destination: URL(string: "https://github.com/zhiyao/herdcats/releases/tag/herdcats-bridge-v\(pinnedVersion)")!)
-                                .font(.jost(.subheadline))
-                        }
                     }
 
                     DisclosureGroup("Manual setup", isExpanded: Binding(

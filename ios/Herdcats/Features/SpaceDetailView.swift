@@ -74,6 +74,13 @@ struct PaneDetailView: View {
         _selectedPaneID = State(initialValue: all.contains { $0.id == restoredPaneID } ? restoredPaneID ?? pane.id : pane.id)
     }
 
+#if DEBUG && targetEnvironment(simulator)
+    init(pane: PaneEntry, siblings: [PaneEntry], fixtureTimelineModes: [String: Bool]) {
+        self.init(pane: pane, siblings: siblings)
+        _timelineModes = State(initialValue: fixtureTimelineModes)
+    }
+#endif
+
     private var selectedPane: PaneEntry {
         siblings.first { $0.id == selectedPaneID } ?? pane
     }
@@ -102,10 +109,17 @@ struct PaneDetailView: View {
         let key = sessionIdentity
         return Binding(
             get: {
-                guard !appModel.isCoreMode, TimelineAgentAvailability.supports(agent: selectedPane.agent) else { return false }
-                return timelineModes[key] ?? !UserDefaults.standard.bool(forKey: TimelineSetupPreference.key(scope: connectionScope))
+                TimelineAgentAvailability.showsTimeline(
+                    agent: selectedPane.agent,
+                    isCoreMode: appModel.isCoreMode,
+                    savedChoice: timelineModes[key],
+                    defaultTimeline: !UserDefaults.standard.bool(forKey: TimelineSetupPreference.key(scope: connectionScope))
+                )
             },
-            set: { timelineModes[key] = !appModel.isCoreMode && TimelineAgentAvailability.supports(agent: selectedPane.agent) && $0 }
+            set: { value in
+                guard supportsTimelineToggle else { return }
+                timelineModes[key] = value
+            }
         )
     }
 
@@ -202,7 +216,7 @@ struct PaneDetailView: View {
     private var isSplit: Bool { slotActions?.isSplit == true }
 
     private var supportsTimelineToggle: Bool {
-        !appModel.isCoreMode && TimelineAgentAvailability.supports(agent: selectedPane.agent)
+        TimelineAgentAvailability.supportsPaneTimeline(agent: selectedPane.agent, isCoreMode: appModel.isCoreMode)
     }
 
     private var timelineToggleButton: some View {

@@ -50,7 +50,7 @@ gh run watch -R "$REPO" "$RUN" --exit-status
 
 echo "== Checking the draft release"
 gh release view "$TAG" -R "$REPO" --json isDraft,assets --jq '"draft: \(.isDraft)", (.assets[].name)'
-for a in herdcats-bridge-darwin-arm64 herdcats-bridge-darwin-x86_64 herdcats-bridge-linux-arm64 herdcats-bridge-linux-x86_64 herdcats-pi-extension.tar.gz install.sh SHA256SUMS; do
+for a in herdcats-bridge-darwin-arm64 herdcats-bridge-darwin-x86_64 herdcats-bridge-linux-arm64 herdcats-bridge-linux-x86_64 install.sh SHA256SUMS; do
   gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' | grep -qx "$a" || { echo "Missing asset: $a"; exit 1; }
 done
 REL=$(gh release download "$TAG" -R "$REPO" -p install.sh -O - | shasum -a 256 | cut -d' ' -f1)

@@ -3,13 +3,13 @@
   "version": "0.6.2",
   "protocol": 1,
   "herdr_protocol": 22,
-  "supported_agent": "Claude, Codex, Agy, Pi and Cursor with exact session references",
+  "supported_agent": "Claude, Codex, Agy and Cursor with exact session references",
   "install_scope": "Explicit Install button on the displayed direct SSH host, or user-selected manual directory. No install on opening Timeline, sudo, hooks or persistent service.",
   "requirements": [
     "Rust 1.85 or later for a source build",
     "Python 3.8 or later for installer",
     "Herdr 0.9.3 protocol 22",
-    "Unix host with the current agent session directory readable by the SSH user; Pi controls also require the opt-in extension with compatible public APIs and Herdcats extension protocol 1"
+    "Unix host with the current agent session directory readable by the SSH user"
   ],
   "steps": [
     {
@@ -80,7 +80,7 @@
     "download_boundary": "HTTPS release assets and same-channel SHA256SUMS; checksums are integrity checks, not independent signing",
     "build_dependencies": "Rust and Python are required only for source-build/development path below",
     "app_installer_integrity": "App pins bridge 0.5.0 and install.sh SHA256 64d19e790f6256db5c4fc3b28240bbe9462b32268c3afd541befe7505ea6397a before execution. Minimum compatible bridge version is 0.5.0; older or unverifiable handshakes require an explicit upgrade. Installer checks native binary checksum.",
-    "agent_support": "Published installer supports Claude, Codex, Agy, Pi and Cursor. Pi extension installation and enabling remain a separate opt-in step.",
+    "agent_support": "The app uses the published installer for Claude, Codex, Agy and Cursor.",
     "record_content": "App requires negotiated record_content support; older helpers reopen setup and require explicit replacement. Images and unfamiliar records expose complete source bytes."
   },
   "source_support": {
@@ -89,14 +89,11 @@
       "claude",
       "codex",
       "antigravity_cli",
-      "pi",
       "cursor"
     ],
     "agy": "Model controls validate the live catalog, native session and terminal screens without an exact CLI version gate.",
     "docs": "ios/docs/agy-conversations.md",
     "cursor": "Model controls validate live picker and composer screens without an exact CLI version gate; the running build identifies the catalog cache.",
-    "docs_cursor": "ios/docs/cursor-conversations.md",
-    "pi": "Requires the opt-in extension in herdcats-pi-extension.tar.gz (or bridge/pi-extension from source), enabled inside the existing Pi TUI. Required public APIs and Herdcats extension protocol 1 are validated; Pi CLI version is diagnostic only. A compatible app can install or update it with herdcats-bridge pi-extension install after an explicit tap; binary installation alone does not install, update or enable the Pi extension.",
-    "docs_pi": "ios/docs/pi-conversations.md"
+    "docs_cursor": "ios/docs/cursor-conversations.md"
   }
 }

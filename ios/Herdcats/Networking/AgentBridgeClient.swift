@@ -22,9 +22,8 @@ struct AgentBridgeParams: Encodable, Sendable {
     var effort: String? = nil
     var expect: AgentModelExpectation? = nil
     var text: String? = nil
-    var value: AgentPiDialogValue? = nil
 }
-enum AgentBridgeMethod: String, Sendable { case initialize, watch, history, content; case respond = "interaction.respond"; case modelStatus = "model.status", modelSet = "model.set"; case piPrompt = "pi.prompt", piCancel = "pi.cancel", piDialogRespond = "pi.dialog.respond"; case promptSubmit = "prompt.submit" }
+enum AgentBridgeMethod: String, Sendable { case initialize, watch, history, content; case respond = "interaction.respond"; case modelStatus = "model.status", modelSet = "model.set"; case promptSubmit = "prompt.submit" }
 
 /// One non-PTY channel, with bounded requests and guarded approval responses.
 /// Cancellation closes this channel explicitly: canceling an async iterator
@@ -86,8 +85,6 @@ actor AgentBridgeClient {
             guard handshake.capabilities?.codexTimeline == true else {
                 throw AgentBridgeError.unavailable(Self.unavailableCodeForCodex(handshake: handshake))
             }
-        } else if agent == "pi" {
-            guard handshake.capabilities?.pi == true else { throw AgentBridgeError.unavailable("pi_bridge_required") }
         } else if TimelineAgentAvailability.canonical(agent) == "antigravity_cli" {
             guard handshake.capabilities?.agy == true else {
                 throw AgentBridgeError.unavailable("agy_bridge_required")
@@ -107,14 +104,6 @@ actor AgentBridgeClient {
         }
         _ = try await request(.watch, params: AgentBridgeParams(paneId: paneId))
         try Task.checkCancellation()
-    }
-
-    func piAction(_ method: AgentBridgeMethod, identity: AgentTimelineIdentity, generation: UInt64,
-        text: String? = nil, requestId: String? = nil, value: AgentPiDialogValue? = nil) async throws -> AgentBridgePayload {
-        guard capabilities?.pi == true, identity.agent == "pi",
-              [.piPrompt, .piCancel, .piDialogRespond].contains(method) else { throw AgentBridgeError.unavailable("unsupported_capability") }
-        return try await request(method, params: AgentBridgeParams(paneId: identity.paneId, requestId: requestId,
-            expect: AgentModelExpectation(model: nil, effort: nil, identity: identity, generation: generation), text: text, value: value))
     }
 
     func modelStatus() async throws -> AgentBridgePayload {
@@ -516,8 +505,8 @@ enum HostHelperSetupPlan {
     /// The oldest bridge this app works with; bump only when the app needs a newer bridge feature.
     static let minimumVersion = "0.5.0"
     static let installerSHA256 = "64d19e790f6256db5c4fc3b28240bbe9462b32268c3afd541befe7505ea6397a"
-    /// Supported agents bundled in this pinned release. Must be updated when bumping version / installerSHA256.
-    static let agents: [String] = ["claude", "codex", "antigravity_cli", "pi", "cursor"]
+    /// Agents supported by both this app's Timeline and its pinned Bridge installer.
+    static let agents: [String] = ["claude", "codex", "antigravity_cli", "cursor"]
     static func manualInstallCommand(reason: HostHelperSetupReason, pinnedVersion: String = version) -> String {
         "curl -fsSL https://github.com/zhiyao/herdcats/releases/download/herdcats-bridge-v\(pinnedVersion)/install.sh | sh -s -- --version \(pinnedVersion)" + (reason == .updateRequired ? " --replace" : "")
     }
@@ -779,8 +768,6 @@ extension HerdrConnection {
         await onStage(.verifying)
         try HostHelperSetupPlan.verifyInstallation(result, agent: agent, release: release)
         try requireGeneration(owned)
-        await refreshOutdatedPiExtension(client: client)
-        try requireGeneration(owned)
         return .ready
     }
 
@@ -890,50 +877,6 @@ extension HerdrConnection {
     static func hooksScript(agent: ApprovalAgent, operation: AgentHooksOperation) -> String {
         helperScript(
             exec: "exec \"$B\" hooks \(operation.rawValue) --agent \(agent.rawValue)",
-            missingPayload: "{\"error\":\"helper_missing\"}",
-            readStdinOnMissing: false,
-            missingExitCode: 0
-        )
-    }
-}
-
-enum PiExtensionOperation: String, Sendable { case status, install }
-extension HerdrConnection {
-    /// User-triggered only (an explicit Install/Update tap, or `status` to pick the button).
-    func runPiExtension(
-        _ operation: PiExtensionOperation, target: ConnectionIdentity, owned: ConnectionGeneration
-    ) async throws -> PiExtensionResult {
-        try requireTUIFeature()
-        try requireGeneration(owned)
-        guard identity == target else { throw HerdrError.notConnected }
-        let client = try slot.ownedClient(owned)
-        guard helperSetupOperation == nil else { throw HostHelperSetupError.busy }
-        let token = UUID()
-        helperSetupOperation = token
-        defer { if helperSetupOperation == token { helperSetupOperation = nil } }
-        try Task.checkCancellation()
-        try requireGeneration(owned)
-        guard identity == target else { throw HerdrError.notConnected }
-        let output = try await HostHelperCommand().run(client: client, script: Self.piExtensionScript(operation), timeout: 15)
-        try Task.checkCancellation()
-        try requireGeneration(owned)
-        guard identity == target else { throw HerdrError.notConnected }
-        return try PiExtensionResult.parse(output)
-    }
-
-    /// Part of a user-started bridge update: brings an older Herdcats Pi
-    /// extension the user installed before up to date. Never installs one that
-    /// is absent or edited. Best effort; the bridge update already succeeded.
-    func refreshOutdatedPiExtension(client: SSHClient) async {
-        guard let output = try? await HostHelperCommand().run(client: client, script: Self.piExtensionScript(.status), timeout: 15),
-              PiExtensionPresentation.refreshesAfterBridgeUpdate((try? PiExtensionResult.parse(output))?.status)
-        else { return }
-        _ = try? await HostHelperCommand().run(client: client, script: Self.piExtensionScript(.install), timeout: 15)
-    }
-
-    static func piExtensionScript(_ operation: PiExtensionOperation) -> String {
-        helperScript(
-            exec: "exec \"$B\" pi-extension \(operation.rawValue)",
             missingPayload: "{\"error\":\"helper_missing\"}",
             readStdinOnMissing: false,
             missingExitCode: 0

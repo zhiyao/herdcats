@@ -12,7 +12,7 @@ fn run() -> std::result::Result<(), &'static str> {
         println!(
             "{}",
             serde_json::json!({
-                "agents": ["claude", "codex", "antigravity_cli", "pi", "cursor"],
+                "agents": ["claude", "codex", "antigravity_cli", "cursor"],
                 "herdr_protocol": 22,
                 "name": "herdcats-bridge",
                 "protocol": 1,
@@ -38,10 +38,6 @@ fn run() -> std::result::Result<(), &'static str> {
             _ => herdcats_bridge::hooks::HooksResult::error("unknown_argument"),
         };
         println!("{}", result.to_json());
-        return Ok(());
-    }
-    if command.as_deref() == Some("pi-extension") {
-        println!("{}", pi_extension(args.collect()));
         return Ok(());
     }
     if command.as_deref() == Some("codex-config") {
@@ -80,14 +76,13 @@ fn run() -> std::result::Result<(), &'static str> {
     }
     if command.as_deref() != Some("serve") || args.next().as_deref() != Some("--stdio") {
         return Err(
-            "usage: herdcats-bridge serve --stdio [--socket PATH] [--claude-root PATH] [--codex-root PATH] [--agy-root PATH] [--pi-agent-dir PATH] [--cursor-root PATH] [--poll-ms 50..5000]",
+            "usage: herdcats-bridge serve --stdio [--socket PATH] [--claude-root PATH] [--codex-root PATH] [--agy-root PATH] [--cursor-root PATH] [--poll-ms 50..5000]\nLegacy option: --pi-agent-dir PATH (ignored)",
         );
     }
     let mut socket = std::env::var_os("HERDR_SOCKET_PATH").map(PathBuf::from);
     let mut root = std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".claude/projects"));
     let mut codex_root: Option<PathBuf> = None;
     let mut agy_root: Option<PathBuf> = None;
-    let mut pi_agent_dir: Option<PathBuf> = None;
     let mut cursor_root: Option<PathBuf> = None;
     let mut poll = 300;
     while let Some(flag) = args.next() {
@@ -97,8 +92,8 @@ fn run() -> std::result::Result<(), &'static str> {
             "--claude-root" => root = Some(value.into()),
             "--codex-root" => codex_root = Some(value.into()),
             "--agy-root" => agy_root = Some(value.into()),
-            "--pi-agent-dir" => pi_agent_dir = Some(value.into()),
             "--cursor-root" => cursor_root = Some(value.into()),
+            "--pi-agent-dir" => {}
             "--poll-ms" => {
                 poll = value
                     .parse::<u64>()
@@ -117,7 +112,6 @@ fn run() -> std::result::Result<(), &'static str> {
         service = service.with_codex_root(cr);
     }
     if let Some(ar) = agy_root { service = service.with_agy_root(ar); }
-    if let Some(pr) = pi_agent_dir { service = service.with_pi_agent_dir(pr); }
     if let Some(cr) = cursor_root { service = service.with_cursor_root(cr); }
     if let Some(home) = std::env::var_os("HOME") {
         service = service.with_cursor_catalog_file(PathBuf::from(home).join(".cache/herdcats/cursor-model-catalog.json"));
@@ -126,29 +120,6 @@ fn run() -> std::result::Result<(), &'static str> {
         let _ = herdcats_bridge::spool::prune(&dir, std::time::SystemTime::now());
     }
     serve(service, Duration::from_millis(poll)).map_err(|_| "stream_closed")
-}
-/// `pi-extension status|install [--pi-agent-dir PATH]`: one JSON line, always
-/// exit 0 so the app reads the code. Uses the same agent dir as `serve`.
-fn pi_extension(args: Vec<String>) -> serde_json::Value {
-    use herdcats_bridge::pi_extension;
-    let (action, agent_dir) = match args.as_slice() {
-        [action] => (action, herdcats_bridge::pi::default_agent_dir()),
-        [action, flag, dir] if flag == "--pi-agent-dir" => (action, Some(PathBuf::from(dir))),
-        _ => return serde_json::json!({"error":"unknown_argument"}),
-    };
-    let run = match action.as_str() {
-        "status" => pi_extension::status_in,
-        "install" => pi_extension::install_in,
-        _ => return serde_json::json!({"error":"unknown_argument"}),
-    };
-    let Some(agent_dir) = agent_dir else {
-        return serde_json::json!({"error":"pi_agent_dir_unavailable"});
-    };
-    let dir = pi_extension::extension_dir(&agent_dir).to_string_lossy().into_owned();
-    match run(&agent_dir) {
-        Ok(status) => serde_json::json!({"status":status.name(),"dir":dir}),
-        Err(code) => serde_json::json!({"error":code,"dir":dir}),
-    }
 }
 fn main() {
     // Recognize hooks before UTF-8 argument parsing or the normal error path.
