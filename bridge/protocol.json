@@ -60,7 +60,7 @@
       "result": {
         "watching": "pane_id"
       },
-      "effect": "ack then snapshot or unavailable"
+      "effect": "Acknowledges the watch, then emits a snapshot or timeline.unavailable. Panes without a Timeline adapter, including Pi, emit timeline.unavailable with code unsupported_agent before source resolution."
     },
     {
       "method": "unwatch",

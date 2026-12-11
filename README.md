@@ -63,8 +63,9 @@ foreground, the app checks GitHub's public release list for a newer Bridge and
 compares it with the connected computer's installed version; a dismissible
 notice offers an update, and nothing installs until you tap it. If a release has
 no verifiable checksum, the app shows manual instructions instead. The Terminal
-view works without the bridge. Pi panes open in Terminal without changing
-session history, installed extensions, or preferences for other panes.
+view works without the bridge. Pi panes open in Terminal even if Timeline was
+previously selected. This leaves Pi session history, installed extensions, and
+preferences for other panes intact.
 
 While native Timeline is visible, Herdcats stops terminal snapshot polling,
 ANSI parsing and terminal Live-shell setup, and retires the pane's Live input
