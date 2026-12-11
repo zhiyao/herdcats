@@ -102,10 +102,17 @@ struct PaneDetailView: View {
         let key = sessionIdentity
         return Binding(
             get: {
-                guard !appModel.isCoreMode, TimelineAgentAvailability.supports(agent: selectedPane.agent) else { return false }
-                return timelineModes[key] ?? !UserDefaults.standard.bool(forKey: TimelineSetupPreference.key(scope: connectionScope))
+                TimelineAgentAvailability.showsTimeline(
+                    agent: selectedPane.agent,
+                    isCoreMode: appModel.isCoreMode,
+                    savedChoice: timelineModes[key],
+                    defaultTimeline: !UserDefaults.standard.bool(forKey: TimelineSetupPreference.key(scope: connectionScope))
+                )
             },
-            set: { timelineModes[key] = !appModel.isCoreMode && TimelineAgentAvailability.supports(agent: selectedPane.agent) && $0 }
+            set: { value in
+                guard supportsTimelineToggle else { return }
+                timelineModes[key] = value
+            }
         )
     }
 

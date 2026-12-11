@@ -9,7 +9,6 @@
       "--claude-root": "defaults to HOME/.claude/projects",
       "--codex-root": "defaults to CODEX_HOME/sessions or HOME/.codex/sessions",
       "--poll-ms": "50..5000; default 300",
-      "--pi-agent-dir": "defaults to PI_CODING_AGENT_DIR or HOME/.pi/agent; uses sessions/ and matching herdcats/<session UUID>.sock",
       "--agy-root": "defaults to HOME/.gemini/antigravity-cli/brain; descriptor-pinned root; no symlink traversal",
       "--cursor-root": "defaults to HOME/.cursor/projects; descriptor-pinned root; no symlink traversal; transcripts are located by exact chat ID, never by project slug"
     }
@@ -19,7 +18,6 @@
     "codex_timeline": "true when the Codex root exists; per-pane source validation still required; prompts/routed_hosts stay false",
     "codex_daemon_config": true,
     "codex_daemon_stop": true,
-    "pi_extension_install": "true when this binary can install the bundled Herdcats Pi extension with herdcats-bridge pi-extension status|install",
     "git": false,
     "prompts": false,
     "approvals": true,
@@ -27,13 +25,11 @@
     "model_control": true,
     "routed_hosts": false,
     "record_content": "true; rich entries and bounded content retrieval are enabled only when initialize params.record_content is true",
-    "pi": "true when the Pi sessions root is available; exact Herdr source and a live Pi extension speaking Herdcats protocol 1 are required per pane",
     "agy": "source adapter implemented; exact Herdr agent agy/antigravity_cli and source herdr:antigravity_cli required; delayed transcript creation retried",
     "cursor": "read-only timeline adapter implemented; exact Herdr agent cursor and source herdr:cursor required; true when the adapter has a configured root; per-pane source validation still required",
     "cursor_prompts": "true when the Cursor adapter has a configured root; the bridge, not the phone, reads the screen and submits Cursor prompts through prompt.submit"
   },
   "subcommands": {
-    "herdcats-bridge pi-extension status|install [--pi-agent-dir PATH]": "Reports or installs the Herdcats Pi extension bundled in this binary at <agent dir>/extensions/herdcats (agent dir: --pi-agent-dir, else PI_CODING_AGENT_DIR, else ~/.pi/agent; the agent dir must already exist). Exits 0 and prints {status: missing|outdated|current|modified, dir} or {error, dir}. Files are recognised by SHA-256 against every Herdcats release; install writes only index.ts and runtime.mjs through a temporary file and a rename, refuses symlinks (pi_extension_unsafe_path) and refuses files matching no release (pi_extension_modified). Other files are never touched. Pi loads the result on /reload.",
     "herdcats-bridge codex-config daemon-status": "Reports running/not_running/unknown state of the managed daemon and updater, and config.toml auto_start setting; exits 0 and prints JSON",
     "herdcats-bridge codex-config disable-daemon [--stop-running]": "Sets features.daemon_auto_start = false in Codex config.toml; with --stop-running, also safely stops the running managed daemon and updater (note: stopping disconnects sessions attached to the daemon, which must be restarted); exits 0 and prints status/error JSON whose optional daemon/updater fields are one of stopped, not_running, stop_failed, unknown (stop_failed = still running after the stop passes \u2014 including a process that started or restarted mid-operation \u2014 or any stop command failed, exited nonzero, or timed out; unknown = a possibly-matching process is alive but its identity could not be verified; it is never signalled)"
   },
@@ -169,7 +165,7 @@
       "result_types": {
         "identity": "object; the watched timeline identity",
         "generation": "u64; current timeline generation",
-        "agent": "claude, codex, antigravity_cli, pi or cursor",
+        "agent": "claude, codex, antigravity_cli or cursor",
         "model": "{id, label} or null; the model in effect from the transcript (Claude assistant message.model + effort, Codex idle/done catalog-matched live footer, otherwise last turn_context), falling back to Claude settings.json or Codex config.toml when no turns exist yet; Agy exposes the normalized family ID/base label and discovered efforts from its verified live footer (base \u00b7 effort or an exact native catalog label carrying a recognized effort suffix)",
         "effort": "reasoning effort id (low, medium, high, xhigh, max, ultra, minimal) or null",
         "models": "selectable {id, label, efforts: [{id, label}], current?: bool} models, each with its own effort options (empty when none): Claude tier aliases (fable, opus, sonnet, haiku) plus the live current id when unmapped; Codex catalog slugs from models_cache.json filtered to visibility=list and ordered by priority; exactly one entry carries current=true when a model is known; Agy groups matching terminal -low/-medium/-high IDs and (Low)/(Medium)/(High) labels into base family IDs/labels with discovered efforts. Unknown or ambiguous native rows remain lossless",
@@ -308,7 +304,7 @@
         "dropped_entries",
         "delayed"
       ],
-      "effect": "Optional entry_order gives the placement of new IDs relative to held rows. Insert each new row before the next held ID in that order, preserving loaded history across batches. Optional has_more:true means the bridge can serve earlier rows. Preserve an exhausted client cursor unless the update also inserts a row before the earliest surviving held row or supplies rows when none survive. When pagination is available, use the first held entry ID as the before cursor. Remove evicted_ids before stable-ID upserts; retention does not reset generation. Do not resurrect evicted IDs from delayed history. Claude, Codex and live Pi never evict for retention: entries past the live list move to older history pages. Optional revised rows are update-only: they replace rows the client holds (older entries a later tool result, output or turn abort changed) and are never inserted; history pages serve them current. Clients that ignore revised see the change after a reload. entries plus revised stay within 1000 rows per update. Counters may update with no entries; frames remain bounded."
+      "effect": "Optional entry_order gives the placement of new IDs relative to held rows. Insert each new row before the next held ID in that order, preserving loaded history across batches. Optional has_more:true means the bridge can serve earlier rows. Preserve an exhausted client cursor unless the update also inserts a row before the earliest surviving held row or supplies rows when none survive. When pagination is available, use the first held entry ID as the before cursor. Remove evicted_ids before stable-ID upserts; retention does not reset generation. Do not resurrect evicted IDs from delayed history. Claude and Codex never evict for retention: entries past the live list move to older history pages. Optional revised rows are update-only: they replace rows the client holds (older entries a later tool result, output or turn abort changed) and are never inserted; history pages serve them current. Clients that ignore revised see the change after a reload. entries plus revised stay within 1000 rows per update. Counters may update with no entries; frames remain bounded."
     },
     "timeline.unavailable": {
       "fields": [
@@ -429,7 +425,7 @@
     "record_refs": "optional references to complete original record bytes; up to4 per entry"
   },
   "reconnect": "No persistent replay cursor. Start a new helper, initialize and watch. Epoch change or sequence gap requires fresh snapshot. Notifications can interleave all replies.",
-  "cursor": "Generation-bound before entry ID. Identity or source replacement and recovery from timeline.unavailable reset generation. If the Pi extension socket temporarily becomes unavailable while the verified pane and source still match, timeline.updated reports delayed:true and keeps the generation and cursors. Recovery keeps them if the runtime and branch still match. Normal retention keeps generation; a retained cursor remains valid and an evicted cursor returns stale_cursor. Claude, Codex and live Pi history continues past the live list: a cursor at its first entry, or on an older page, returns the next older page until has_more is false at the session start. Claude and Codex read transcript batches; live Pi uses the extension history method.",
+  "cursor": "Generation-bound before entry ID. Identity or source replacement and recovery from timeline.unavailable reset generation. If the Pi extension socket temporarily becomes unavailable while the verified pane and source still match, timeline.updated reports delayed:true and keeps the generation and cursors. Recovery keeps them if the runtime and branch still match. Normal retention keeps generation; a retained cursor remains valid and an evicted cursor returns stale_cursor. Claude and Codex history continues past the live list: a cursor at its first entry, or on an older page, returns the next older page until has_more is false at the session start. Claude and Codex read transcript batches.",
   "limits": {
     "source_bytes": 67108864,
     "wire_frame_bytes": 1048576,
@@ -476,8 +472,6 @@
     "not_watching",
     "output_frame_too_large",
     "pane_unavailable",
-    "pi_extension_unavailable",
-    "pi_state_too_large",
     "protocol_mismatch",
     "record_too_large",
     "session_cwd_mismatch",
@@ -532,17 +526,6 @@
     "model_control": "bounded agy models catalog with schema validation; no exact CLI version gate; idle empty composer; exact slash command; fresh acknowledgement plus footer. /model may persist across sessions. expect.identity and expect.generation required for model.set.",
     "limits": "64 MiB source, 1 MiB record, 1000 retained entries, 8192-byte previews, 64 KiB content chunks. Rewrite/rotation reset generation and invalidate pending actions.",
     "distribution": "source support only; app published installer remains 0.3.0. Publish and verify real artifact/checksum before changing app release pin."
-  },
-  "pi": {
-    "identity": "exact herdr:pi session path/header, pane and terminal; native_instance_id pins the live extension runtime; never cwd/newest discovery",
-    "compatibility": "Herdcats extension protocol 1 is required; Pi CLI version is diagnostic only. The extension validates required public APIs before opening its control socket.",
-    "source": "existing Pi TUI with the opt-in Herdcats extension; native branch entries and streaming updates over a same-user Unix socket",
-    "model_control": "model.status and model.set use provider/model IDs and thinking levels from the extension catalog; expect.identity, generation, model and effort are required. Confirmed or validated legacy applied replies are projected into the standard model result envelope.",
-    "actions": "pi.prompt (text), pi.cancel, pi.dialog.respond (request_id and value) require pane_id and expect.identity/generation; the bridge binds them to the live instance and revision. While the watch is delayed, the bridge rejects Pi actions with pi_extension_unavailable. Confirmation returns confirmed:true; actions are never automatically resent.",
-    "dialogs": "pi.dialog carries identity, generation, request_id, kind, title, message and dialog_options. confirm returns boolean, select returns the exact option, input returns text; custom/editor dialogs remain terminal-only. pi.dialog.cleared retires the matching request_id.",
-    "limits": "Bridge retention, preview and entry identity bounds are defined in limits. Extension frame and page bounds and oversized-state errors are defined in bridge/pi-extension/README.md#explicit-limitations.",
-    "history": "The extension history request, identity guards and cursor semantics are defined in bridge/pi-extension/README.md#local-protocol. The bridge history request uses the generation-bound entry IDs described in cursor.",
-    "distribution": "The bridge binary bundles the extension. The app runs herdcats-bridge pi-extension install only after an explicit Install or Update tap on a Pi pane, and after a user-started bridge update only when a known older Herdcats extension is already installed. It then offers to type /reload (no Enter) when Herdr reports the pane idle. See ios/docs/pi-conversations.md and bridge/pi-extension/README.md."
   },
   "cursor_cli": {
     "source": "<projects>/<any project>/agent-transcripts/<chatId>/<chatId>.jsonl",

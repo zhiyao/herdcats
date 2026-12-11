@@ -209,41 +209,28 @@ final class AgentTimelineUITests: XCTestCase {
         }
     }
 
-    func testPiReloadNoticeStaysAboveComposerAndKeyboard() {
-        for (light, large, keyboard) in [(true, false, false), (false, false, true), (true, true, false)] {
-            let app = XCUIApplication()
-            app.launchArguments = ["-hc.screenshots", "-hc.screen", "timeline-pi-reload", "-paneShowComposeByDefault", "NO"]
-                + (light ? ["-hc.light"] : []) + (large ? ["-hc.accessibility-type"] : [])
-            launch(app)
-            let notice = app.descendants(matching: .any)["timeline-exception-notice"].firstMatch
-            XCTAssertTrue(notice.waitForExistence(timeout: 5))
-            XCTAssertTrue(notice.staticTexts["Reload Pi to finish"].exists)
-            let composer = app.textFields["timeline-compose-field"]
-            XCTAssertTrue(composer.exists)
-            let noticeViewport = app.scrollViews["timeline-exception-scroll"]
-            if keyboard {
-                composer.tap()
-                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-            } else if app.keyboards.firstMatch.exists {
-                noticeViewport.swipeDown()
-                XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-            }
-            let dock = app.descendants(matching: .any)["pane-compose-bar"].firstMatch
-            XCTAssertLessThanOrEqual(notice.frame.maxY, dock.frame.minY)
-            XCTAssertGreaterThanOrEqual(noticeViewport.frame.minY, app.navigationBars.firstMatch.frame.maxY)
-            if !keyboard && !large { XCTAssertGreaterThan(notice.frame.minY, app.frame.height * 0.5) }
-            let retry = notice.buttons["timeline-helper-retry"]
-            XCTAssertTrue(retry.isHittable)
-            XCTAssertGreaterThanOrEqual(retry.frame.height, 43.5) // Allow subpixel frame rounding.
-            retry.tap()
-            XCTAssertTrue(notice.staticTexts["Reload Pi to finish"].waitForExistence(timeout: 5))
-            XCTAssertEqual(app.buttons.matching(identifier: "timeline-helper-retry").count, 1)
-            let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = "pi-reload-bottom-light-\(light)-large-\(large)-keyboard-\(keyboard)"
-            shot.lifetime = .keepAlways
-            add(shot)
-            app.terminate()
-        }
+    func testPiOpensInTerminalWithoutATimelineToggle() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-hc.screenshots", "-hc.screen", "compose", "-hc.agent", "pi", "-hc.light"]
+        launch(app)
+        XCTAssertTrue(app.descendants(matching: .any)["pane-compose-field"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["terminal-open-timeline"].exists)
+        XCTAssertFalse(app.buttons["timeline-open-terminal"].exists)
+        XCTAssertFalse(app.scrollViews["agent-timeline-scroll"].exists)
+    }
+    func testCodexStillSwitchesBetweenTimelineAndTerminal() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-hc.screenshots", "-hc.screen", "timeline", "-hc.agent", "codex", "-hc.light"]
+        launch(app)
+        let terminal = app.buttons["timeline-open-terminal"]
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["agent-timeline-scroll"].exists)
+        terminal.tap()
+        let timeline = app.buttons["terminal-open-timeline"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.scrollViews["agent-timeline-scroll"].exists)
+        timeline.tap()
+        XCTAssertTrue(app.scrollViews["agent-timeline-scroll"].waitForExistence(timeout: 5))
     }
 
     func testEmptyScreenRecoveryRemainsReachableAtAccessibilitySizes() {
@@ -1033,32 +1020,6 @@ final class AgentTimelineUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Earlier conversation message."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["timeline-history-hint"].exists)
         app.terminate()
-    }
-
-    func testLargeSameGenerationInsertBurstRevealsNonblankTail() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-hc.screenshots", "-hc.screen", "timeline-pi-overflow",
-            "-hc.light", "-paneShowComposeByDefault", "NO"]
-        launch(app)
-        defer { app.terminate() }
-        let scroll = app.scrollViews["agent-timeline-scroll"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Overflow message 1."].waitForExistence(timeout: 5))
-        scroll.swipeDown()
-        // The fixture delivers the two same-generation batches after 12 seconds.
-        // Stay on the large root until delivery, then exercise explicit Latest.
-        sleep(13)
-        let latest = app.buttons["timeline-latest"]
-        if latest.waitForExistence(timeout: 3) && latest.isHittable { latest.tap() }
-        let tail = app.staticTexts["Overflow message 1050."]
-        XCTAssertTrue(tail.waitForExistence(timeout: 20))
-        XCTAssertTrue(tail.isHittable, "Following a large insert burst must show the last message, not blank scroll space")
-        XCTAssertGreaterThan(tail.frame.maxY, scroll.frame.minY)
-        XCTAssertLessThan(tail.frame.minY, scroll.frame.maxY)
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Same-generation overflow tail"
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     func testSameIdentitySnapshotReplacementRevealsNewGeneration() {

@@ -19,9 +19,6 @@ class ConfigureHomeTests(unittest.TestCase):
         self.home = self.root / "persistent home"
         self.files = {
             "bin/herdcats-bridge": b"#!/bin/sh\necho installed-bridge\n",
-            "extensions/herdcats/index.ts": b"export default function() {}\n",
-            "extensions/herdcats/runtime.mjs": b"export const runtime = true;\n",
-            "extensions/herdcats/README.md": b"Extension documentation\n",
             "pi-settings.json": b'{"defaultProvider":"openrouter"}\n',
         }
         for name, content in self.files.items():
@@ -35,17 +32,13 @@ class ConfigureHomeTests(unittest.TestCase):
             capture_output=True, text=True,
         )
 
-    def test_empty_volume_gets_executable_bridge_and_discoverable_extension(self):
+    def test_empty_volume_gets_executable_bridge_and_pi_defaults(self):
         result = self.configure()
         self.assertEqual(result.returncode, 0, result.stderr)
         bridge = self.home / ".local/bin/herdcats-bridge"
         self.assertEqual(bridge.read_bytes(), self.files["bin/herdcats-bridge"])
         self.assertTrue(os.access(bridge, os.X_OK))
-        for name in ("index.ts", "runtime.mjs", "README.md"):
-            self.assertEqual(
-                (self.home / ".pi/agent/extensions/herdcats" / name).read_bytes(),
-                self.files["extensions/herdcats/" + name],
-            )
+        self.assertFalse((self.home / ".pi/agent/extensions/herdcats").exists())
         settings = self.home / ".pi/agent/settings.json"
         self.assertEqual(settings.read_bytes(), self.files["pi-settings.json"])
         self.assertEqual(stat.S_IMODE(settings.stat().st_mode), 0o600)
@@ -56,6 +49,7 @@ class ConfigureHomeTests(unittest.TestCase):
             ".pi/agent/settings.json": b'{"custom":"keep"}',
             ".pi/agent/sessions/project/session.jsonl": b"private fixture history",
             ".pi/agent/extensions/herdr-agent-state.ts": b"existing Herdr extension",
+            ".pi/agent/extensions/herdcats/runtime.mjs": b"existing Herdcats extension",
             "projects/sample-app/work.txt": b"review work",
         }
         for name, content in preserved.items():
@@ -70,13 +64,10 @@ class ConfigureHomeTests(unittest.TestCase):
                 self.assertEqual((self.home / name).read_bytes(), content)
                 self.assertEqual(stat.S_IMODE((self.home / name).stat().st_mode), 0o600)
             (self.home / ".local/bin/herdcats-bridge").write_text("old managed bridge")
-            (self.home / ".pi/agent/extensions/herdcats/runtime.mjs").write_text("old runtime")
         result = self.configure()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / ".local/bin/herdcats-bridge").read_bytes(),
                          self.files["bin/herdcats-bridge"])
-        self.assertEqual((self.home / ".pi/agent/extensions/herdcats/runtime.mjs").read_bytes(),
-                         self.files["extensions/herdcats/runtime.mjs"])
 
     def test_symlink_destination_is_rejected_without_writing_its_target(self):
         target = self.root / "unmanaged"
@@ -90,7 +81,7 @@ class ConfigureHomeTests(unittest.TestCase):
         self.assertTrue(destination.is_symlink())
 
     def test_incomplete_image_bundle_does_not_initialize_the_home(self):
-        (self.bundle / "extensions/herdcats/runtime.mjs").unlink()
+        (self.bundle / "bin/herdcats-bridge").unlink()
         result = self.configure()
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.home.exists())

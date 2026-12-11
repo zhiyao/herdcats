@@ -17,7 +17,7 @@ private actor BridgeTestWire {
 struct AgentBridgeClientTests {
     @Test func allAgentsRejectOldMissingAndMalformedVersionsBeforeWatching() async throws {
         let versions: [String?] = [nil, "invalid", "0.3.0", "0.4.9"]
-        for agent in ["claude", "codex", "agy", "antigravity_cli", "pi", "cursor"] {
+        for agent in ["claude", "codex", "agy", "antigravity_cli", "cursor"] {
             for version in versions {
                 let wire = BridgeTestWire()
                 let client = AgentBridgeClient(write: { await wire.write($0) }, close: { await wire.close() }, onEvent: { _ in })
@@ -25,7 +25,7 @@ struct AgentBridgeClientTests {
                 try await wait(wire)
                 var result: [String: Any] = [
                     "protocol": 1, "epoch": "e",
-                    "capabilities": ["claude_timeline": true, "codex_timeline": true, "agy": true, "pi": true, "cursor": true, "record_content": true]
+                    "capabilities": ["claude_timeline": true, "codex_timeline": true, "agy": true, "cursor": true, "record_content": true]
                 ]
                 if let version { result["bridge_version"] = version }
                 var bytes = try JSONSerialization.data(withJSONObject: ["id": try await wire.requestId(), "result": result])
@@ -44,7 +44,7 @@ struct AgentBridgeClientTests {
     }
 
     @Test func minimumAndNewerVersionsCanWatchAllAgents() async throws {
-        for agent in ["claude", "codex", "agy", "antigravity_cli", "pi", "cursor"] {
+        for agent in ["claude", "codex", "agy", "antigravity_cli", "cursor"] {
             for version in ["0.5.0", "0.5.1"] {
                 let wire = BridgeTestWire()
                 let client = AgentBridgeClient(write: { await wire.write($0) }, close: { await wire.close() }, onEvent: { _ in })
@@ -52,7 +52,7 @@ struct AgentBridgeClientTests {
                 try await wait(wire)
                 let result: [String: Any] = [
                     "protocol": 1, "epoch": "e", "bridge_version": version,
-                    "capabilities": ["claude_timeline": true, "codex_timeline": true, "agy": true, "pi": true, "cursor": true, "record_content": true]
+                    "capabilities": ["claude_timeline": true, "codex_timeline": true, "agy": true, "cursor": true, "record_content": true]
                 ]
                 var bytes = try JSONSerialization.data(withJSONObject: ["id": try await wire.requestId(), "result": result])
                 bytes.append(10)
@@ -65,6 +65,26 @@ struct AgentBridgeClientTests {
                 await client.close()
             }
         }
+    }
+
+    @Test func legacyPiCapabilityDoesNotPermitWatchingPi() async throws {
+        let wire = BridgeTestWire()
+        let client = AgentBridgeClient(write: { await wire.write($0) }, close: { await wire.close() }, onEvent: { _ in })
+        let handshake = Task { try await client.performHandshakeAndWatch(paneId: "p", agent: "pi") }
+        try await wait(wire)
+        let id = try await wire.requestId()
+        let reply = """
+        {"id":"\(id)","result":{"protocol":1,"epoch":"e","bridge_version":"0.5.0","capabilities":{"claude_timeline":false,"pi":true,"pi_extension_install":true,"record_content":true}}}
+        """
+        await client.receive(Data((reply + "\n").utf8))
+        do {
+            try await handshake.value
+            Issue.record("An older bridge enabled a Pi Timeline watch")
+        } catch {
+            #expect((error as? AgentBridgeError)?.code == "unsupported_agent")
+        }
+        #expect(await wire.commands.count == 1)
+        await client.close()
     }
 
     @Test func repliesInterleaveEventsWithoutConsumingTheWrongRequest() async throws {
@@ -472,76 +492,6 @@ struct AgentBridgeClientTests {
         #expect(await wire.commands.count == 3)
         await client.close()
     }
-    @MainActor @Test func piPromptAndDialogUseGuardedWatchedSession() async throws {
-        let wire = BridgeTestWire()
-        let client = AgentBridgeClient(write: { await wire.write($0) }, close: { await wire.close() }, onEvent: { _ in })
-        let handshake = Task { try await client.performHandshakeAndWatch(paneId: "p", agent: "pi") }
-        try await wait(wire)
-        let initializeId = try await wire.requestId()
-        await client.receive(Data("{\"id\":\"\(initializeId)\",\"result\":{\"protocol\":1,\"epoch\":\"e\",\"bridge_version\":\"0.5.0\",\"capabilities\":{\"claude_timeline\":false,\"pi\":true,\"record_content\":true}}}\n".utf8))
-        for _ in 0..<500 {
-            if await wire.commands.count == 2 { break }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        let watchId = try await wire.requestId()
-        await client.receive(Data("{\"id\":\"\(watchId)\",\"result\":{}}\n".utf8))
-        try await handshake.value
-        let identity = AgentTimelineIdentity(paneId: "p", terminalId: "t", agent: "pi", nativeSessionId: "s")
-        let action = Task { try await client.piAction(.piDialogRespond, identity: identity, generation: 9, requestId: "r", value: .boolean(false)) }
-        for _ in 0..<500 {
-            if await wire.commands.count == 3 { break }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        let bytes = await wire.commands[2]
-        let request = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
-        let params = try #require(request["params"] as? [String: Any])
-        #expect(request["method"] as? String == "pi.dialog.respond")
-        #expect(params["value"] as? Bool == false)
-        #expect(params["request_id"] as? String == "r")
-        let expect = try #require(params["expect"] as? [String: Any])
-        #expect(expect["generation"] as? Int == 9)
-        #expect((expect["identity"] as? [String: String])?["native_session_id"] == "s")
-        let actionId = try await wire.requestId()
-        await client.receive(Data("{\"id\":\"\(actionId)\",\"result\":{\"confirmed\":true,\"request_id\":\"r\"}}\n".utf8))
-        #expect(try await action.value.confirmed == true)
-        await client.close()
-    }
-    @MainActor @Test func piModelChangeSendsCapturedSessionScope() async throws {
-        let wire = BridgeTestWire()
-        let client = AgentBridgeClient(write: { await wire.write($0) }, close: { await wire.close() }, onEvent: { _ in })
-        let handshake = Task { try await client.performHandshakeAndWatch(paneId: "p", agent: "pi") }
-        try await wait(wire)
-        let initializeId = try await wire.requestId()
-        await client.receive(Data("{\"id\":\"\(initializeId)\",\"result\":{\"protocol\":1,\"epoch\":\"e\",\"bridge_version\":\"0.5.0\",\"capabilities\":{\"claude_timeline\":false,\"pi\":true,\"model_control\":true,\"record_content\":true}}}\n".utf8))
-        for _ in 0..<500 {
-            if await wire.commands.count == 2 { break }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        let watchId = try await wire.requestId()
-        await client.receive(Data("{\"id\":\"\(watchId)\",\"result\":{}}\n".utf8))
-        try await handshake.value
-        let identity = AgentTimelineIdentity(paneId: "p", terminalId: "t", agent: "pi", nativeSessionId: "old-session")
-        let state = AgentModelControlState(); state.bind(identity: identity, generation: 7); state.connect(client, supported: true)
-        let change = Task { await state.change(model: "provider/model") }
-        for _ in 0..<500 {
-            if await wire.commands.count == 3 { break }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        let bytes = await wire.commands[2]
-        let request = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
-        let params = try #require(request["params"] as? [String: Any])
-        let expect = try #require(params["expect"] as? [String: Any])
-        #expect(expect["generation"] as? Int == 7)
-        #expect((expect["identity"] as? [String: String])?["native_session_id"] == "old-session")
-        // A replacement arrives before acknowledgement; the old reply must not mutate it.
-        state.bind(identity: AgentTimelineIdentity(paneId: "p", terminalId: "new", agent: "pi", nativeSessionId: "new-session"), generation: 8)
-        let changeId = try await wire.requestId()
-        await client.receive(Data("{\"id\":\"\(changeId)\",\"error\":{\"code\":\"stale\"}}\n".utf8))
-        await change.value
-        #expect(state.pair.model == nil)
-        #expect(await wire.commands.count == 3)
-        await client.close()
-    }
     @Test func navigationReplyRequiresAgyCapability() async throws {
         let wire = BridgeTestWire()
         let client = AgentBridgeClient(write: { await wire.write($0) }, close: { await wire.close() }, onEvent: { _ in })
@@ -674,7 +624,7 @@ struct HostHelperSetupPolicyTests {
         #expect(HostHelperSetupPlan.version == "0.5.0")
         #expect(HostHelperSetupPlan.minimumVersion == "0.5.0")
         #expect(HostHelperSetupPlan.installerSHA256 == "64d19e790f6256db5c4fc3b28240bbe9462b32268c3afd541befe7505ea6397a")
-        #expect(HostHelperSetupPlan.agents == ["claude", "codex", "antigravity_cli", "pi", "cursor"])
+        #expect(HostHelperSetupPlan.agents == ["claude", "codex", "antigravity_cli", "cursor"])
         let install = HostHelperSetupPlan.installationScript(replace: false)
         #expect(install.contains("herdcats-bridge-v0.5.0/install.sh"))
         #expect(install.contains(HostHelperSetupPlan.installerSHA256))
@@ -1171,7 +1121,7 @@ extension AgentBridgeClientTests {
             let count = await wire.commands.count
             let change = Task { try await client.setModel(model: "sonnet", effort: nil,
                 expect: AgentModelExpectation(model: nil, effort: "medium",
-                    identity: AgentTimelineIdentity(paneId: "p1", terminalId: "t1", agent: "pi", nativeSessionId: "s1", nativeInstanceId: "runtime"), generation: 1)) }
+                    identity: AgentTimelineIdentity(paneId: "p1", terminalId: "t1", agent: "claude", nativeSessionId: "s1"), generation: 1)) }
             for _ in 0..<500 {
                 if await wire.commands.count > count { break }
                 try await Task.sleep(for: .milliseconds(2))
@@ -1200,7 +1150,7 @@ extension AgentBridgeClientTests {
 @Suite("Published multi-agent bridge setup")
 struct PublishedAgentBridgeSetupTests {
     @Test func publishedInstallerSupportsAllBundledAgentsAndAgyAlias() throws {
-        for agent in ["claude", "codex", "agy", "antigravity_cli", "pi", "cursor"] {
+        for agent in ["claude", "codex", "agy", "antigravity_cli", "cursor"] {
             #expect(AgentTimelineView.canPinnedInstallerSupport(agent: agent))
             #expect(HostHelperSetupPlan.decision(probe: .missing, replace: false, checkOnly: false, agent: agent) == .install(replace: false))
             let report = "HC_HELPER_MANAGED\n" + #"{"name":"herdcats-bridge","version":"0.5.0","protocol":1,"herdr_protocol":22,"agents":["claude","codex","antigravity_cli","pi","cursor"]}"#
@@ -1210,7 +1160,7 @@ struct PublishedAgentBridgeSetupTests {
         }
     }
     @Test func sourceBuildFallbackOnlyAppliesToInstallersWithoutAgentSupport() {
-        for agent in ["cursor", "agy", "pi"] {
+        for agent in ["cursor", "agy"] {
             for code in ["helper_missing", "helper_update_required", "unsupported_agent"] {
                 #expect(AgentTimelineView.showsInstallOrUpgrade(code: code, agent: agent) == (code != "unsupported_agent"))
                 let explanation = AgentTimelineView.explanation(code, agent: agent)
@@ -1222,14 +1172,8 @@ struct PublishedAgentBridgeSetupTests {
         #expect(AgentTimelineView.unavailableTitle(code: "session_reference_unavailable", agent: "cursor") == "Cursor chat not identified")
         #expect(AgentTimelineView.explanation("session_reference_unavailable", agent: "cursor").contains("--resume"))
     }
-    @Test func piSetupExplainsThatExtensionIsSeparateFromBridgeInstaller() {
-        let explanation = AgentTimelineView.explanation("pi_bridge_required", agent: "pi")
-        #expect(explanation.contains("0.5.0"))
-        #expect(explanation.contains("Pi TUI"))
-        #expect(explanation.contains("does not install the Pi extension"))
-    }
     @Test func currentBridgeWithUnavailableAgentDataOffersRetryInsteadOfUpgrade() {
-        for (agent, code) in [("pi", "pi_bridge_required"), ("agy", "agy_bridge_required"), ("cursor", "cursor_bridge_required")] {
+        for (agent, code) in [("agy", "agy_bridge_required"), ("cursor", "cursor_bridge_required")] {
             #expect(!AgentTimelineView.isNeedsUpgrade(code: code, agent: agent, bridgeVersion: "0.5.0"))
             #expect(AgentTimelineView.showsPaneCheckAgain(code: code, agent: agent, bridgeVersion: "0.5.0"))
             let explanation = AgentTimelineView.explanation(code, agent: agent, installedVersion: "0.5.0")
@@ -1240,30 +1184,11 @@ struct PublishedAgentBridgeSetupTests {
     @Test func oldReleaseCannotPassProbeEvenWhenAgentIsAdvertised() throws {
         for version in ["0.2.0", "0.3.0", "0.4.9"] {
             let report = "HC_HELPER_MANAGED\n{\"name\":\"herdcats-bridge\",\"version\":\"\(version)\",\"protocol\":1,\"herdr_protocol\":22,\"agents\":[\"claude\",\"codex\",\"antigravity_cli\",\"pi\",\"cursor\"]}"
-            for agent in ["claude", "codex", "agy", "pi", "cursor"] {
+            for agent in ["claude", "codex", "agy", "cursor"] {
                 let probe = try HostHelperProbe(output: report, agent: agent)
                 #expect(probe == .present(version: version, managed: true, compatible: false))
                 #expect(HostHelperSetupPlan.decision(probe: probe, replace: false, checkOnly: true, agent: agent) == .replacementRequired(probe))
             }
         }
-    }
-}
-
-@Suite("Pi bridge capability and actions")
-struct PiBridgeClientTests {
-    @Test func piDoesNotUseClaudeCapabilityAndGuardsActionIdentity() async throws {
-        let wire = BridgeTestWire()
-        let client = AgentBridgeClient(write: { await wire.write($0) }, close: { await wire.close() }, onEvent: { _ in })
-        let handshake = Task { try await client.performHandshakeAndWatch(paneId: "p", agent: "pi") }
-        while await wire.commands.isEmpty { await Task.yield() }
-        let id = try await wire.requestId()
-        await client.receive(Data("{\"id\":\"\(id)\",\"result\":{\"protocol\":1,\"epoch\":\"e\",\"bridge_version\":\"0.5.0\",\"capabilities\":{\"claude_timeline\":true,\"record_content\":true}}}\n".utf8))
-        do { try await handshake.value; Issue.record("Pi accepted a bridge without Pi capability") }
-        catch { #expect((error as? AgentBridgeError)?.code == "pi_bridge_required") }
-        #expect(await wire.commands.count == 1)
-        let identity = AgentTimelineIdentity(paneId: "p", terminalId: "t", agent: "pi", nativeSessionId: "s")
-        do { _ = try await client.piAction(.piCancel, identity: identity, generation: 4); Issue.record("Pi action lacked capability") }
-        catch { #expect((error as? AgentBridgeError)?.code == "unsupported_capability") }
-        await client.close()
     }
 }

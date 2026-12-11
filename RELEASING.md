@@ -131,30 +131,24 @@ upload. `./ios/bin/beta` remains available as a standalone helper.
 
 ## Bridge releases
 
-Bridge versions are independent of the iOS app. Version 0.6.2 prepares the
-progressive Pi history and error-preservation bundle after the published 0.6.1
-release. Do not move or reuse existing release tags. The iOS installer pin (0.5.0) remains valid until
+Bridge versions are independent of the iOS app. Do not move or reuse existing release tags. The iOS installer pin (0.5.0) remains valid until
 new published assets are verified.
 
 1. Prepare a PR updating `bridge/Cargo.toml`, `bridge/Cargo.lock`,
    `bridge/protocol.json`'s `bridge_version`, the default
    version in `bridge/scripts/install.sh`, agent list in setup metadata, workflow dispatch
    default, setup metadata, and `bridge/release-notes.txt`.
-2. Run locked Rust tests, Clippy, a release build, the Pi extension Node suite,
-   and the Python bridge installer/distribution tests. Review Pi and Cursor
-   compatibility limits in their conversation docs. Automated fixtures do not
-   establish compatibility with additional CLI versions.
+2. Run locked Rust tests, Clippy, a release build, and the Python bridge
+   installer/distribution tests. Automated fixtures do not establish
+   compatibility with additional CLI versions.
 3. Merge through passing Bridge, iOS and Web CI. From a checkout with the merged
-   source, run `scripts/bridge-release-tag.sh 0.6.2`. It checks `origin/main` and
-   CI, then asks before tagging and again before publishing. Never tag this
+   source, run `scripts/bridge-release-tag.sh <version>` for the new version.
+   It checks `origin/main` and CI, then asks before tagging and before publishing.
    unmerged preparation branch.
-4. Review the workflow's draft: four native binaries, `install.sh`,
-   `herdcats-pi-extension.tar.gz`, and `SHA256SUMS`. Check all five checksummed
-   assets, the installer's rendered-template digest, and the binary's version/protocol/agent
-   report. Smoke-test installation in a temporary directory on the target host.
-   The Pi archive is platform-independent and comes from the arm64 Mac job;
-   verify its checksum, extract it into a chosen directory, and explicitly enable
-   its `herdcats/index.ts` inside the existing Pi TUI. The binary installer does not enable it.
+4. Review the workflow's draft: four native binaries, `install.sh`, and
+   `SHA256SUMS`. Check all four checksummed assets, the installer's
+   rendered-template digest, and the binary's version/protocol/agent report.
+   Smoke-test installation in a temporary directory on the target host.
 5. After publication and verification, prepare a separate iOS pin update with the
    actual released installer SHA-256, version and supported-agent list together.
    Record platform/checksum/CI evidence under `compatibility/release/`; do not
@@ -163,9 +157,8 @@ new published assets are verified.
 The release workflow builds macOS arm64/x86_64 and Linux arm64/x86_64 natively.
 macOS binaries are unsigned/unnotarized; Linux requires glibc 2.35 or later.
 CLI releases are not exact-version gated. Cursor and Agy controls validate live
-catalogs and terminal screens; Pi requires the opt-in extension with compatible
-public APIs and Herdcats extension protocol `1`. Terminal fallback
-and each integration's existing guards still apply.
+catalogs and terminal screens. Terminal fallback and each integration’s
+existing guards still apply.
 
 ## Website deployment (Cloudflare Pages)
 

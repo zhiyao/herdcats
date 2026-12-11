@@ -42,15 +42,6 @@ extension AgentTimelineView {
             }
         case .unavailable("transcript_unavailable"):
             EmptyView()
-        case .unavailable("pi_extension_unavailable") where agent == "pi" && bridgeCapabilities?.piExtensionInstall == true:
-            piExtensionSetup
-        case .unavailable("pi_state_too_large") where agent == "pi":
-            piOversizedNotice
-                .task(id: PiExtensionCheckKey(generation: connectionState.generation, retry: retry)) {
-                    if bridgeCapabilities?.piExtensionInstall == true {
-                        await checkPiExtension()
-                    }
-                }
         case .unavailable(let code):
             let isCodex = agent == "codex"
             let isSupportedAgent = canPinnedInstallerSupportAgent
@@ -227,7 +218,7 @@ extension AgentTimelineView {
         guard isSupported else { return false }
         return code == "helper_update_required"
             || (HostHelperProbe.isOlderThanMinimum(bridgeVersion)
-                && ["record_too_large", "unsupported_agent", "pi_bridge_required", "agy_bridge_required", "cursor_bridge_required"].contains(code))
+                && ["record_too_large", "unsupported_agent", "agy_bridge_required", "cursor_bridge_required"].contains(code))
     }
 
     static func upgradePitch(
@@ -262,19 +253,7 @@ extension AgentTimelineView {
         bridgeVersion: String? = nil,
         supportedAgents: Set<String> = Set(HostHelperSetupPlan.agents)
     ) -> Bool {
-        if agent == "pi" && code == "pi_state_too_large" { return false }
         return !showsInstallOrUpgrade(code: code, agent: agent, bridgeVersion: bridgeVersion, supportedAgents: supportedAgents)
-    }
-
-    static func showsOutdatedPiExtensionUpdate(
-        code: String,
-        agent: String?,
-        capabilities: AgentBridgeCapabilities?,
-        result: PiExtensionResult?,
-        feedback: String?
-    ) -> Bool {
-        guard agent == "pi", code == "pi_state_too_large", capabilities?.piExtensionInstall == true else { return false }
-        return result?.status == .outdated || (feedback != nil && result?.status == .current)
     }
 
     /// What the pane can do about a Codex pane with no identified session,
@@ -497,9 +476,6 @@ extension AgentTimelineView {
         let isCwdMismatch = code == "session_cwd_mismatch"
         let isMissing = code == "helper_missing"
         if isNeedsUpgrade { return "Upgrade Herdcats Bridge" }
-        if agent == "pi" && code == "pi_extension_unavailable" { return "Herdcats Pi extension isn’t running" }
-        if agent == "pi" && code == "pi_state_too_large" { return "Pi message exceeds Timeline limit" }
-        if agent == "pi" && code == "unsafe_transcript_path" { return "Session history could not be read safely" }
         if isCodex && isNoSession { return "Waiting for Codex session" }
         if agent == "cursor" && isNoSession { return "Cursor chat not identified" }
         if isCodex && isCwdMismatch { return "This pane’s Codex session could not be confirmed" }
@@ -515,40 +491,11 @@ extension AgentTimelineView {
         pinnedVersion: String = HostHelperSetupPlan.version,
         supportedAgents: Set<String> = Set(HostHelperSetupPlan.agents)
     ) -> String {
-        let capabilityErrors = ["pi": "pi_bridge_required", "antigravity_cli": "agy_bridge_required", "cursor": "cursor_bridge_required"]
+        let capabilityErrors = ["antigravity_cli": "agy_bridge_required", "cursor": "cursor_bridge_required"]
         if let canonical = TimelineAgentAvailability.canonical(agent), capabilityErrors[canonical] == code,
            HostHelperProbe.isAtLeastMinimum(installedVersion) {
-            if canonical == "pi" {
-                return "Herdcats Bridge could not open this host’s Pi session directory. Check its permissions, start Pi and load the Herdcats Pi extension in this pane, then check again. You can continue in Terminal."
-            }
             let name = TimelineAgentAvailability.displayName(for: canonical)
             return "Herdcats Bridge could not open this host’s \(name) session directory. Start \(name) on this SSH computer and check the directory permissions, then check again. You can continue in Terminal."
-        }
-        if agent == "pi" {
-            if ["helper_missing", "helper_update_required", "unsupported_agent", "pi_bridge_required"].contains(code) {
-                if canPinnedInstallerSupport(agent: agent, supportedAgents: supportedAgents) {
-                    return "Install or upgrade Herdcats Bridge to \(pinnedVersion), then load the Herdcats Pi extension in this pane’s Pi TUI and check again. The bridge installer does not install the Pi extension. You can continue in Terminal."
-                }
-                return "Pi conversations require a source build of Herdcats Bridge and the Herdcats Pi extension. The published \(pinnedVersion) installer supports Claude and Codex. Set up Pi on this SSH computer, then check again. You can continue in Terminal."
-            }
-            if code == "session_reference_unavailable" || code == "unsupported_session_source" {
-                return "Herdr did not provide an exact Pi session reference for this pane. Keep using Terminal; Herdcats will not guess which Pi session to open."
-            }
-            if code == "transcript_unavailable" || code == "invalid_transcript" || code == "session_mismatch" {
-                return "Herdcats could not verify this pane's Pi session file. Check the Pi session and bridge agent directory, then check again."
-            }
-            if code == "pi_extension_unavailable" {
-                return "This Pi TUI isn’t running the Herdcats extension. Make sure it is installed and up to date: copy `bridge/pi-extension/index.ts` and `runtime.mjs` from the Herdcats Bridge release to `~/.pi/agent/extensions/herdcats/` (or `$PI_CODING_AGENT_DIR/extensions/herdcats/`), then run `/reload` in this same TUI and tap Check again."
-            }
-            if code == "invalid_pi_response" {
-                return "The Herdcats extension returned an unrecognized response. Check that this Pi TUI has the extension version from the same source checkout, then run `/reload` and check again."
-            }
-            if code == "pi_state_too_large" {
-                return "A message or state in this Pi session is larger than the 1 MiB Timeline limit. Continue in Terminal."
-            }
-            if code.hasPrefix("pi_") {
-                return "Load the Herdcats extension in the existing Pi TUI, then check again. No second Pi process is started. Use Terminal to continue."
-            }
         }
         if TimelineAgentAvailability.canonical(agent) == "antigravity_cli",
            ["helper_missing", "helper_update_required", "unsupported_agent", "agy_bridge_required"].contains(code) {
@@ -738,125 +685,6 @@ extension AgentTimelineView {
                 codexDaemonStopOutcome = outcome
             }
             isDisablingCodexDaemon = false
-        }
-    }
-}
-
-// MARK: - Herdcats Pi extension install, update and reload
-
-extension AgentTimelineView {
-    struct PiExtensionCheckKey: Equatable {
-        let generation: ConnectionGeneration?
-        let retry: Int
-    }
-
-    /// Opt-in: nothing is written until the user taps Install or Update.
-    var piExtensionSetup: some View {
-        let hint = piExtension.map { PiExtensionPresentation.hint(result: $0, agentStatus: paneAgentStatus) }
-        return RecoveryNotice(
-            title: hint?.title ?? "Checking the Herdcats Pi extension…",
-            systemImage: "puzzlepiece.extension", identifier: "timeline-exception-notice"
-        ) {
-            VStack(spacing: 8) {
-                if let feedback = piExtensionFeedback {
-                    Text(feedback).accessibilityIdentifier("timeline-pi-extension-feedback")
-                }
-                if let hint { Text(hint.detail) }
-            }
-        } actions: {
-            if let action = hint?.action {
-                Button { performPiExtension(action) } label: {
-                    HStack {
-                        if isRunningPiExtension { ProgressView() }
-                        Text(action.label)
-                    }.frame(maxWidth: .infinity)
-                }
-                .buttonStyle(NoticeButtonStyle())
-                .disabled(isRunningPiExtension || !connectionState.isReady)
-                .accessibilityIdentifier("timeline-pi-extension-action")
-            }
-            Button("Check again") {
-                piExtension = nil
-                piExtensionFeedback = nil
-                retry += 1
-            }
-            .buttonStyle(NoticeButtonStyle())
-            .disabled(isRunningPiExtension)
-            .accessibilityIdentifier("timeline-helper-retry")
-        }
-        .task(id: PiExtensionCheckKey(generation: connectionState.generation, retry: retry)) {
-            await checkPiExtension()
-        }
-    }
-
-    /// Surface oversized Pi state honestly without Reload/Check-again loops;
-    /// offer setup for an outdated on-disk extension or to finish a confirmed update.
-    @ViewBuilder var piOversizedNotice: some View {
-        if Self.showsOutdatedPiExtensionUpdate(
-            code: "pi_state_too_large",
-            agent: agent,
-            capabilities: bridgeCapabilities,
-            result: piExtension,
-            feedback: piExtensionFeedback
-        ) {
-            piExtensionSetup
-        } else {
-            RecoveryNotice(
-                title: title("pi_state_too_large"),
-                systemImage: "bubble.left",
-                identifier: "timeline-exception-notice"
-            ) {
-                Text(explanation("pi_state_too_large"))
-            } actions: {
-                EmptyView()
-            }
-        }
-    }
-
-    @MainActor func checkPiExtension() async {
-        #if DEBUG && targetEnvironment(simulator)
-        if ScreenshotFixtures.enabled, ScreenshotFixtures.screen.hasPrefix("timeline-pi-") {
-            let status: PiExtensionStatus = ScreenshotFixtures.screen == "timeline-pi-outdated" ? .outdated : .current
-            piExtension = PiExtensionResult(status: status, dir: "/Users/fixture/.pi/agent/extensions/herdcats", error: nil)
-            return
-        }
-        #endif
-        guard let generation = connectionState.generation, connectionState.isReady else { return }
-        do {
-            piExtension = try await connection.runPiExtension(.status, target: setupTarget, owned: generation)
-        } catch is CancellationError {
-        } catch {
-            piExtension = PiExtensionResult(status: nil, dir: nil, error: "check_failed")
-        }
-    }
-
-    @MainActor func performPiExtension(_ action: PiExtensionAction) {
-        guard !isRunningPiExtension, let generation = connectionState.generation else { return }
-        isRunningPiExtension = true
-        piExtensionFeedback = nil
-        Task { @MainActor in
-            defer { isRunningPiExtension = false }
-            switch action {
-            case .install, .update:
-                do {
-                    let result = try await connection.runPiExtension(.install, target: setupTarget, owned: generation)
-                    piExtension = result
-                    if result.status == .current {
-                        piExtensionFeedback = action == .install ? "Extension installed." : "Extension updated."
-                    }
-                } catch {
-                    piExtensionFeedback = "Couldn’t write the Pi extension. Check the host, then try again."
-                }
-            case .reload:
-                // Recheck right before typing: a busy Pi could take the text as a prompt.
-                guard ["idle", "done"].contains(paneAgentStatus ?? "") else { return }
-                do {
-                    try await connection.paneTypeText(paneId: paneId, text: "/reload")
-                    onOpenTerminal()
-                } catch {
-                    piExtensionFeedback = "Couldn’t type /reload. Run it in Terminal."
-                }
-            }
         }
     }
 }

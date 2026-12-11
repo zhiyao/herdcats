@@ -184,11 +184,6 @@ struct PaneSessionView: View {
                ProcessInfo.processInfo.arguments.contains("-hc.dictation-error") {
                 _dictationError = State(initialValue: "Microphone unavailable. Try again in Settings.")
             }
-            if ScreenshotFixtures.screen.hasPrefix("timeline-pi-") {
-                // Isolate recovery captures from drafts persisted by other fixtures.
-                surface.requestComposeDraft()
-                _draft = State(initialValue: "")
-            }
             if ["compose", "timeline-helper-missing", "timeline-unavailable", "timeline-pending", "timeline-disconnected", "optional-upgrade-menu", "turn-interrupted", "timeline-codex-no-session"].contains(ScreenshotFixtures.screen) {
                 surface.requestComposeDraft()
                 _draft = State(initialValue: "Looks good. Add a test for reconnecting, then open a pull request.")
@@ -228,7 +223,6 @@ struct PaneSessionView: View {
             && (!showsTimeline || (timeline.phase != .suspended && timeline.matchesLivePane(paneId: pane.paneId, agent: pane.agent, connection: AgentTimelineConnectionState(phase: appModel.phase, generation: appModel.ownership.transportGeneration))))
             && !isSending && !isTimelineSending
             && (!showsTimeline || !timeline.modelControl.isChanging)
-            && (!showsTimeline || pane.agent != "pi" || timeline.canSubmitPiPrompt)
             && (!showsTimeline || TimelineComposePolicy.canCompose(identity:timeline.identity,paneId:pane.paneId,status:timeline.agentStatus,connected:AgentTimelineConnectionState(phase:appModel.phase,generation:appModel.ownership.transportGeneration).isReady))
             && !dictation.isBusy
             && !(attachment?.isUploading ?? false)
@@ -496,9 +490,7 @@ struct PaneSessionView: View {
                             let key = TimelineSetupPreference.key(scope: connectionScope)
                             if UserDefaults.standard.bool(forKey: key) { UserDefaults.standard.removeObject(forKey: key) }
                         },
-                        onFocusComposer: focusApprovalComposer,
-                        paneAgentStatus: pane.agentStatus,
-                        onOpenTerminal: { showsTimeline = false }
+                        onFocusComposer: focusApprovalComposer
                     )
                 } else {
                     outputScrollView

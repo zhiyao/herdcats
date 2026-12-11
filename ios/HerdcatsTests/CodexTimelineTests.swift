@@ -141,7 +141,7 @@ struct CodexTimelineGatingTests {
     @Test func supportsCodexAndClaude() {
         #expect(TimelineAgentAvailability.supports(agent: "claude"))
         #expect(TimelineAgentAvailability.supports(agent: "codex"))
-        #expect(TimelineAgentAvailability.supports(agent: "pi"))
+        #expect(!TimelineAgentAvailability.supports(agent: "pi"))
         #expect(TimelineAgentAvailability.supports(agent: "cursor"))
         #expect(!TimelineAgentAvailability.supports(agent: "cursors"))
         #expect(!TimelineAgentAvailability.supports(agent: nil))
@@ -226,12 +226,13 @@ struct CodexTimelineGatingTests {
         for text in ["/clear", "  /new\n", "/CLEAR"] {
             #expect(TimelineContextReset.scope(agent: "codex", text: text) == .wholeSession, "\(text)")
         }
-        for agent in ["claude", "pi", "cursor", "agy", "antigravity_cli"] {
+        for agent in ["claude", "cursor", "agy", "antigravity_cli"] {
             #expect(TimelineContextReset.scope(agent: agent, text: " /clear ") == .loadedEntries, "\(agent)")
             #expect(TimelineContextReset.scope(agent: agent, text: "/new") == .loadedEntries, "\(agent)")
             #expect(TimelineContextReset.scope(agent: agent, text: "/model") == nil, "\(agent)")
         }
         #expect(TimelineContextReset.scope(agent: "unknown", text: "/clear") == nil)
+        #expect(TimelineContextReset.scope(agent: "pi", text: "/clear") == nil)
         for text in ["/clear everything", "clear", "/model", "/compact"] {
             #expect(TimelineContextReset.scope(agent: "codex", text: text) == nil, "\(text)")
         }

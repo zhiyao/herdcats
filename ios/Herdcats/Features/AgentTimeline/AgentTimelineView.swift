@@ -22,10 +22,6 @@ struct AgentTimelineView: View {
     let onUseTerminal: () -> Void
     let onSetupComplete: () -> Void
     var onFocusComposer: () -> Void = {}
-    /// Herdr's status for this pane; gates typing `/reload` into Pi.
-    var paneAgentStatus: String? = nil
-    /// Shows Terminal for this pane without remembering a Terminal preference.
-    var onOpenTerminal: () -> Void = {}
     @Environment(AppModel.self) var appModel
     @Environment(ActiveMachine.self) var activeMachine: ActiveMachine?
     @Environment(\.scenePhase) var scenePhase
@@ -57,7 +53,6 @@ struct AgentTimelineView: View {
     @State var pageError: String?
     @State var following = true
     @State var atBottom = true
-    @State private var piScrollPosition = PiTimelineScrollPosition()
     @State private var latestScrollRequest = 0
     @State private var tailVisible = false
     @State private var tailLayoutEpoch = 0
@@ -83,9 +78,6 @@ struct AgentTimelineView: View {
     @State var copiedCodexConfig = false
     @State var copiedCodexStop = false
     @State var copiedCodexUpdaterStop = false
-    @State var piExtension: PiExtensionResult?
-    @State var isRunningPiExtension = false
-    @State var piExtensionFeedback: String?
 
     var approvalInset: CGFloat { showsWaitingRow ? waitingRowHeight + 8 : 0 }
     private var hooksKey: PhoneAnswersStore.Key? {
@@ -136,7 +128,7 @@ struct AgentTimelineView: View {
     }
 
     var conversationItems: [TimelineConversationItem] {
-        TimelineConversationItem.group(timeline.visibleEntries, showsRecords: agent == "codex" || agent == "pi")
+        TimelineConversationItem.group(timeline.visibleEntries, showsRecords: agent == "codex")
     }
 
     var connectionState: AgentTimelineConnectionState {
@@ -190,7 +182,6 @@ struct AgentTimelineView: View {
         }
     }
 
-    private var usesPiMessageList: Bool { agent == "pi" }
 
     @ViewBuilder private var messageRows: some View {
         if timeline.hasSnapshot(for: connectionState, paneId: paneId, agent: agent) {
@@ -230,15 +221,6 @@ struct AgentTimelineView: View {
                 Text("Source update delayed; showing verified history.")
                     .font(.jost(.caption)).foregroundStyle(Theme.textMuted)
             }
-            if let dialog = timeline.pendingPiDialog {
-                PiDialogCard(dialog: dialog, isSending: timeline.isPiActionPending,
-                    onSubmit: { answer in Task { await timeline.respondPiDialog(dialog, value: answer) } },
-                    onUseTerminal: onUseTerminal)
-                    .id("\(contentScope):pi-dialog:\(dialog.requestId)")
-            }
-            if let message = timeline.piActionError {
-                Text(message).font(.jost(.caption)).foregroundStyle(Theme.textMuted)
-            }
             if showsApproval, let pending = timeline.pendingApproval {
                 ApprovalCard(pending: pending, response: approvalResponse) { option in
                     respondToApproval(pending, option: option)
@@ -273,44 +255,7 @@ struct AgentTimelineView: View {
     var body: some View {
         ScrollViewReader { proxy in
             GeometryReader { viewport in
-                let firstID = conversationItems.first?.id
-                let lastID = conversationItems.last?.id
-                Group {
-                    if usesPiMessageList {
-                        PiTimelineMessageList(
-                            position: piScrollPosition,
-                            following: following,
-                            bottomInset: bottomScrollMargin,
-                            onViewport: { frames, bottom in
-                                entryFrames.frames = frames
-                                let visible = lastID.flatMap { frames[$0] }.map(tailIntersectsViewport) ?? false
-                                if tailVisible != visible { tailVisible = visible }
-                                if atBottom != bottom { atBottom = bottom }
-                                if bottom && !following { following = true }
-                            },
-                            onDrag: {
-                                following = false
-                                onOutputInteraction()
-                            },
-                            onPull: {
-                                let firstFrame = firstID.flatMap { entryFrames.frames[$0] }
-                                if firstFrame.map({ $0.minY >= topOverlayInset - 8 }) ?? (firstID == nil),
-                                   timeline.hasMore {
-                                    Task { await refreshHistory() }
-                                }
-                            }
-                        ) {
-                            VStack(alignment: .leading, spacing: 16) { messageRows }
-                                .padding([.horizontal, .top], DesignSystem.Spacing.base)
-                                .padding(.top, topOverlayInset)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .coordinateSpace(name: "timeline-viewport")
-                                .environment(appModel)
-                        }
-                    } else {
-                        swiftUIMessageList(viewport: viewport, proxy: proxy)
-                    }
-                }
+                swiftUIMessageList(viewport: viewport, proxy: proxy)
                 .onChange(of: viewport.size.height, initial: true) { _, height in
                     viewportHeight = height
                     if focusedQuestionField != nil {
@@ -327,14 +272,6 @@ struct AgentTimelineView: View {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
                     questionKeyboardFrame = .null
-                }
-                .onChange(of: timeline.pendingPiDialog?.requestId, initial: true) { _, requestId in
-                    guard requestId != nil else { return }
-                    following = true
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) {
-                        scrollToLatest(using: proxy)
-                    }
                 }
                 .onChange(of: timeline.pendingApproval?.requestId, initial: true) { _, requestId in
                     guard requestId != nil, showsApproval else { return }
@@ -369,10 +306,6 @@ struct AgentTimelineView: View {
                 .onChange(of: historyScrollAnchor) { _, anchor in
                     guard let anchor else { return }
                     following = false
-                    if usesPiMessageList {
-                        piScrollPosition.prependAnchor = anchor
-                        return
-                    }
                     var transaction = Transaction(animation: nil)
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
@@ -380,7 +313,7 @@ struct AgentTimelineView: View {
                     }
                 }
                 .onChange(of: timeline.revision) { _, _ in
-                    guard following, timeline.pendingQuestion == nil, timeline.pendingPiDialog == nil, (!conversationItems.isEmpty || showsApproval) else { return }
+                    guard following, timeline.pendingQuestion == nil, (!conversationItems.isEmpty || showsApproval) else { return }
                     scrollToLatest(using: proxy)
                 }
                 .onChange(of: contentScope) { _, _ in
@@ -546,7 +479,6 @@ struct AgentTimelineView: View {
             historyLoader.cancel()
             entryFrames.frames = [:]
             historyScrollAnchor = nil
-            piScrollPosition.prependAnchor = nil
             contentFiles.reset()
         }
         .onChange(of: taskKey) { _, _ in historyLoader.cancel(); updateTimelineSheet() }
@@ -677,16 +609,12 @@ struct AgentTimelineView: View {
         bottomOverlayInset + approvalInset + DesignSystem.Spacing.base
     }
     private var latestTargetID: String? {
-        if showsApproval || showsQuestion || timeline.pendingPiDialog != nil || timeline.piActionError != nil || timeline.delayed {
+        if showsApproval || showsQuestion || timeline.delayed {
             return "timeline-bottom"
         }
         return conversationItems.last?.id
     }
     private func scrollToLatest(using proxy: ScrollViewProxy) {
-        if usesPiMessageList {
-            piScrollPosition.revealLatest()
-            return
-        }
         // A bound scrollPosition can corrupt lazy height estimates when a tall
         // unmeasured row precedes the target. Scroll directly to the actual row.
         if let target = latestTargetID { proxy.scrollTo(target, anchor: .bottom) }
@@ -751,230 +679,6 @@ struct AgentTimelineView: View {
         }
     }
 
-}
-
-@MainActor private final class PiTimelineScrollPosition {
-    var prependAnchor: TimelineHistoryScrollAnchor? {
-        didSet { if prependAnchor != nil { scheduleLayout?() } }
-    }
-    var scheduleLayout: (() -> Void)?
-
-    func revealLatest() {
-        prependAnchor = nil
-        scheduleLayout?()
-    }
-}
-
-/// UIKit scrolls the measured Pi message content, including replies taller
-/// than the viewport. The surrounding pane and message views are SwiftUI.
-private struct PiTimelineMessageList<Rows: View>: UIViewControllerRepresentable {
-    let position: PiTimelineScrollPosition
-    let following: Bool
-    let bottomInset: CGFloat
-    let onViewport: ([String: CGRect], Bool) -> Void
-    let onDrag: () -> Void
-    let onPull: () -> Void
-    @ViewBuilder let rows: () -> Rows
-
-    func makeUIViewController(context: Context) -> Controller {
-        let controller = Controller(position: position)
-        controller.loadViewIfNeeded()
-        return controller
-    }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.update(self)
-    }
-
-    @MainActor final class Controller: UIViewController, UIScrollViewDelegate {
-        private let position: PiTimelineScrollPosition
-        private let scroll = UIScrollView()
-        private let host = UIHostingController(rootView: AnyView(EmptyView()))
-        private var options: PiTimelineMessageList?
-        private var frames: [String: CGRect] = [:]
-        private var layoutScheduled = false
-        private var dragging = false
-
-        init(position: PiTimelineScrollPosition) {
-            self.position = position
-            super.init(nibName: nil, bundle: nil)
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError() }
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            scroll.delegate = self
-            scroll.contentInsetAdjustmentBehavior = .never
-            scroll.keyboardDismissMode = .interactive
-            scroll.alwaysBounceVertical = true
-            scroll.accessibilityIdentifier = "agent-timeline-scroll"
-            scroll.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(scroll)
-            addChild(host)
-            host.safeAreaRegions = []
-            host.sizingOptions = [.intrinsicContentSize]
-            host.view.backgroundColor = .clear
-            host.view.translatesAutoresizingMaskIntoConstraints = false
-            scroll.addSubview(host.view)
-            host.didMove(toParent: self)
-            NSLayoutConstraint.activate([
-                scroll.topAnchor.constraint(equalTo: view.topAnchor),
-                scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                host.view.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-                host.view.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-                host.view.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-                host.view.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-                host.view.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
-            ])
-            position.scheduleLayout = { [weak self] in self?.scheduleLayout() }
-        }
-
-        func update(_ options: PiTimelineMessageList) {
-            self.options = options
-            if scroll.contentInset.bottom != options.bottomInset {
-                scroll.contentInset.bottom = options.bottomInset
-                scroll.verticalScrollIndicatorInsets.bottom = options.bottomInset
-            }
-            host.rootView = AnyView(options.rows()
-                .onPreferenceChange(TimelineEntryFramesPreferenceKey.self) { [weak self] frames in
-                    self?.frames = frames
-                    self?.scheduleLayout()
-                })
-            scheduleLayout()
-        }
-
-        override func viewDidLayoutSubviews() {
-            super.viewDidLayoutSubviews()
-            scheduleLayout()
-        }
-
-        private var maxOffset: CGFloat {
-            max(0, scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height)
-        }
-
-        private func scheduleLayout() {
-            guard !layoutScheduled else { return }
-            layoutScheduled = true
-            DispatchQueue.main.async { [weak self] in self?.applyPosition() }
-        }
-
-        private func applyPosition() {
-            view.layoutIfNeeded()
-            layoutScheduled = false
-            guard let options, scroll.bounds.height > 0 else { return }
-            if !dragging, !scroll.isDecelerating {
-                if let anchor = position.prependAnchor, let frame = frames[anchor.id] {
-                    let visibleHeight = scroll.bounds.height - scroll.contentInset.bottom
-                    let destination = frame.minY - (visibleHeight - frame.height) * anchor.unitY
-                    position.prependAnchor = nil
-                    scroll.contentOffset.y = min(max(0, destination), maxOffset)
-                } else if options.following, abs(scroll.contentOffset.y - maxOffset) > 0.1 {
-                    scroll.contentOffset.y = maxOffset
-                }
-            }
-            publishViewport()
-        }
-
-        private func publishViewport() {
-            guard let options, scroll.bounds.height > 0 else { return }
-            let offset = scroll.contentOffset.y
-            let viewport = CGRect(x: 0, y: offset, width: scroll.bounds.width, height: scroll.bounds.height)
-            let visible = frames.filter { viewport.intersects($0.value) }
-                .mapValues { $0.offsetBy(dx: 0, dy: -offset) }
-            options.onViewport(visible, !dragging && offset >= maxOffset - 1)
-        }
-
-        func scrollViewDidScroll(_ scrollView: UIScrollView) {
-            scheduleLayout()
-        }
-
-        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-            dragging = true
-            options?.onDrag()
-        }
-
-        func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-            let translation = scrollView.panGestureRecognizer.translation(in: scrollView)
-            dragging = false
-            if translation.y > 60, translation.y > abs(translation.x), scrollView.contentOffset.y <= 8 {
-                options?.onPull()
-            }
-            scheduleLayout()
-        }
-
-        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-            scheduleLayout()
-        }
-    }
-}
-
-
-/// Render only Pi's standard dialog contract. Option strings are sent back
-/// verbatim, including permission scopes supplied by the originating extension.
-private struct PiDialogCard: View {
-    let dialog: AgentPiDialog
-    let isSending: Bool
-    let onSubmit: (AgentPiDialogValue) -> Void
-    let onUseTerminal: () -> Void
-    @State private var text = ""
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: dialog.title)
-                    .font(.jost(.title3, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                if isSending { ProgressView().accessibilityLabel("Sending answer") }
-            }
-            if let message = dialog.message, !message.isEmpty {
-                Text(verbatim: message)
-                    .font(.jost(.subheadline))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            switch dialog.kind {
-            case "confirm":
-                VStack(spacing: 10) {
-                    option("Yes") { onSubmit(.boolean(true)) }.buttonStyle(.herdrPrimary())
-                    option("No") { onSubmit(.boolean(false)) }.buttonStyle(ApprovalOptionButtonStyle())
-                }
-            case "select":
-                VStack(spacing: 10) {
-                    ForEach(Array(dialog.options.enumerated()), id: \.element) { index, label in
-                        if index == 0 {
-                            option(label) { onSubmit(.text(label)) }.buttonStyle(.herdrPrimary())
-                        } else {
-                            option(label) { onSubmit(.text(label)) }.buttonStyle(ApprovalOptionButtonStyle())
-                        }
-                    }
-                }
-            case "input":
-                TextField("Answer", text: $text, axis: .vertical)
-                    .lineLimit(1...6)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("timeline-pi-dialog-answer")
-                Button("Submit") { onSubmit(.text(text)) }.buttonStyle(.herdrPrimary)
-            default:
-                Text("This custom Pi dialog needs Terminal.").font(.jost(.body))
-                Button("Use Terminal", action: onUseTerminal).buttonStyle(.herdrSecondary)
-            }
-        }
-        .padding(16)
-        .foregroundStyle(Theme.text)
-        .herdrCard()
-        .disabled(isSending)
-        .onAppear { text = dialog.value ?? "" }
-        .accessibilityIdentifier("timeline-pi-dialog")
-    }
-    private func option(_ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(verbatim: label).frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
 }
 
 private extension View {

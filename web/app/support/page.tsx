@@ -100,7 +100,7 @@ const supportSections = [
     "label": "Herdcats Bridge",
     "depth": 1
   },
-  { "id": "using-app-pi", "label": "Pi setup", "depth": 1 },
+  { "id": "using-app-pi", "label": "Pi in Terminal", "depth": 1 },
   { "id": "using-app-cursor", "label": "Cursor Agent", "depth": 1 },
   { "id": "using-app-phone-answers", "label": "Phone answers", "depth": 1 },
   { "id": "using-app-model-controls", "label": "Models and effort", "depth": 1 },
@@ -409,7 +409,7 @@ export default function SupportPage() {
         </div>
         <div className="faq-item">
         <h4 id="faq-do-i-need-any-other-software-on-my-computer" className="faq-question">Do I need any other software on my computer?</h4>
-        <p>Herdr and SSH are required. Terminal, Compose, voice, and photos need nothing else. Herdr Core connections never need anything else. The optional Timeline view, for TUI connections, does: Herdcats Bridge (<code>herdcats-bridge</code>) on the computer you connect to directly. A terminal pane is a scrolling log; Herdcats Bridge reads supported Claude, Codex, Agy, Pi, and Cursor Agent sessions&#x27; structured transcripts so Herdcats can show them as readable messages, tool activity, and images instead. It is installed only when you tap Install, reads session history only while Timeline is open (it is not a background service), and everything else works without it. The optional <code>quota-axi</code> tool adds provider quota information.</p>
+        <p>Herdr and SSH are required. Terminal, Compose, voice, and photos need nothing else. Herdr Core connections never need anything else. The optional Timeline view, for TUI connections, does: Herdcats Bridge (<code>herdcats-bridge</code>) on the computer you connect to directly. A terminal pane is a scrolling log; Herdcats Bridge reads supported Claude, Codex, Agy, and Cursor Agent sessions&#x27; structured transcripts so Herdcats can show them as readable messages, tool activity, and images instead. It is installed only when you tap Install, reads session history only while Timeline is open (it is not a background service), and everything else works without it. The optional <code>quota-axi</code> tool adds provider quota information.</p>
         </div>
         </div>
         <h3 id="privacy" className="faq-category">Signing in and privacy</h3>
@@ -488,7 +488,7 @@ export default function SupportPage() {
         <div className="faq-item">
         <h4 id="using-app-what-is-the-timeline-helper-and-why-does-timeline-need-it" className="faq-question">What is Herdcats Bridge, and why does Timeline need it?</h4>
         <p>Timeline turns an agent session into a phone-friendly conversation: readable messages, tool activity, and images. A terminal pane can&#x27;t provide that — its output is a scrolling log. Herdcats Bridge (<code>herdcats-bridge</code>) is a small program on your SSH computer that reads the session&#x27;s structured transcript and sends it to your phone over the same SSH connection, only while Timeline is open.</p>
-        <p>It is optional. Terminal, Compose, voice, and photos never need it, and Timeline asks before installing anything. Reading history requires no sudo, background service, or agent hooks. The current app installs Herdcats Bridge 0.5.0, supporting Claude, Codex, Agy (Antigravity CLI), Pi, and Cursor Agent (the Cursor CLI). Pi also requires a separately enabled Herdcats extension. Other agents keep using Terminal and Compose.</p>
+        <p>It is optional. Terminal, Compose, voice, and photos never need it, and Timeline asks before installing anything. Reading history requires no sudo, background service, or agent hooks. The current app installs Herdcats Bridge 0.5.0, supporting Claude, Codex, Agy (Antigravity CLI), and Cursor Agent (the Cursor CLI). Other agents keep using Terminal and Compose.</p>
         <p>On each SSH computer, tap <strong>Install</strong> in the Bridge setup sheet. Confirm the displayed host, account, port, and installation path. If you prefer, run the manual command shown in that sheet on the same computer, then tap <strong>Check again</strong>. To defer setup, choose <strong>Use Terminal for now</strong>.</p>
         <p>The current app requires Bridge 0.5.0 or later. For an older installation, choose <strong>Upgrade Herdcats Bridge</strong> when offered in the setup sheet or pane menu. Upgrades require an explicit action; manual replacements use <code>--replace</code>. Downloads are checksum-verified. When Herdcats opens, and when it returns to the foreground, it checks GitHub&#x27;s public release list for a newer Bridge and, once connected, compares it with the version installed on the computer you are connected to. If one is newer, a dismissible notice offers <strong>Update</strong>; nothing is installed until you tap it. If a release has no verifiable checksum, the notice shows manual instructions only. Pi users must also download the new Pi extension from that release and run <code>/reload</code> in Pi. See <a href="#troubleshooting-timeline-helper-missing-or-install-failed">Bridge troubleshooting</a> if setup fails.</p>
         <div className="app-screenshots app-screenshots-pair">
@@ -498,10 +498,8 @@ export default function SupportPage() {
         <p>If you enabled phone answers, remove them from the pane&rsquo;s phone-answer settings before deleting <code>~/.local/bin/herdcats-bridge</code>. Otherwise, deleting that binary removes Bridge. Phone-answer setup is a separate opt-in, explained below.</p>
         </div>
         <div className="faq-item">
-        <h4 id="using-app-pi" className="faq-question">How do I use Pi with Herdcats Bridge?</h4>
-        <p>Install or upgrade to Bridge 0.5.0 on your SSH computer, then enable the Herdcats Pi extension in the Pi session you want to use. The integration supports Pi 1.4.0. Installing the Bridge binary does not install or enable the extension.</p>
-        <p>Download <code>herdcats-pi-extension.tar.gz</code> and <code>SHA256SUMS</code> from the <a href="https://github.com/zhiyao/herdcats/releases/tag/herdcats-bridge-v0.5.0" target="_blank" rel="noopener noreferrer">Bridge 0.5.0 release</a>. Verify the archive against the checksums with <code>sha256sum</code> or <code>shasum -a 256</code>, then extract it. Keep <code>herdcats/index.ts</code> and <code>herdcats/runtime.mjs</code> together. Start Pi with <code>pi -e /absolute/path/to/herdcats/index.ts</code>, using your extracted path. For an existing session, place both files in <code>~/.pi/agent/extensions/herdcats/</code> (or <code>$PI_CODING_AGENT_DIR/extensions/herdcats/</code>), then use <code>/reload</code> in that Pi session. Return to Herdcats and tap <strong>Check again</strong>.</p>
-        <p>Pi supports conversation history, streaming, plain messages, cancellation, model and thinking controls, and supported extension confirmation, selection, and text-input dialogs. Custom and editor dialogs, slash commands, authentication, and unsupported prompts stay in Terminal. Grant project trust at your computer before using phone controls.</p>
+        <h4 id="using-app-pi" className="faq-question">How do I use Pi in Herdcats?</h4>
+        <p>Open your Pi pane in Terminal. Pi doesn’t need Herdcats Bridge and no longer has a Timeline view. Herdcats leaves your Pi sessions, settings, and installed extensions unchanged.</p>
         </div>
         <div className="faq-item">
         <h4 id="using-app-cursor" className="faq-question">Does Herdcats support Cursor Agent?</h4>
@@ -511,7 +509,7 @@ export default function SupportPage() {
         <div className="faq-item">
         <h4 id="using-app-phone-answers" className="faq-question">How do I answer approvals and questions from my phone?</h4>
         <p>With a compatible Bridge, Timeline can show supported approval and question cards. Read the request, choose an option or enter an answer, then submit it. Available actions depend on the agent and the request. If a prompt cannot be verified or is unsupported, answer it in Terminal.</p>
-        <p>Claude approvals and questions, and Codex approvals, require the optional phone-answer recording hook. When Timeline offers <strong>Set up phone answers</strong>, review the setup sheet and confirm. It adds a hook to that agent&rsquo;s settings on the connected computer and keeps a backup. Codex also asks you once at your desk to trust the new hook. Codex question cards do not require this hook. Agy and Cursor use supported native dialogs; Pi uses its separately enabled extension. They do not use the Claude/Codex recording hook.</p>
+        <p>Claude approvals and questions, and Codex approvals, require the optional phone-answer recording hook. When Timeline offers <strong>Set up phone answers</strong>, review the setup sheet and confirm. It adds a hook to that agent&rsquo;s settings on the connected computer and keeps a backup. Codex also asks you once at your desk to trust the new hook. Codex question cards do not require this hook. Agy and Cursor use supported native dialogs. They do not use the Claude/Codex recording hook.</p>
         <p>The hook records requests locally so your phone can display them; it does not approve them. Use <strong>Repair phone answers</strong> if offered for an outdated setup, or <strong>Remove phone answers</strong> to remove the Herdcats hook and delete its recorded requests. Other hooks are left in place.</p>
         <div className="app-screenshots app-screenshots-single">
           <AppScreenshot screen="approval" alt="A supported approval request in Timeline with response options" caption="Check the request before choosing an answer." />
@@ -519,8 +517,8 @@ export default function SupportPage() {
         </div>
         <div className="faq-item">
         <h4 id="using-app-model-controls" className="faq-question">Can I change the model or reasoning effort?</h4>
-        <p>Bridge 0.5.0 includes model and reasoning-effort controls for supported Claude, Codex, Agy, and Cursor sessions, plus model and thinking controls for Pi with its extension enabled. Availability depends on the agent version and the controls reported by the connected Bridge.</p>
-        <p>When available, choose from the models and effort levels reported by your agent. Changes require the agent to be idle with an empty input box. If the control is unavailable, wait for the current turn to finish or use Terminal. Codex changes apply to the current session; Claude and Cursor changes can become defaults for new sessions, Agy model choices may persist across sessions, and Pi changes apply to the connected native session.</p>
+        <p>Bridge 0.5.0 includes model and reasoning-effort controls for supported Claude, Codex, Agy, and Cursor sessions. Availability depends on the agent version and the controls reported by the connected Bridge.</p>
+        <p>When available, choose from the models and effort levels reported by your agent. Changes require the agent to be idle with an empty input box. If the control is unavailable, wait for the current turn to finish or use Terminal. Codex changes apply to the current session; Claude and Cursor changes can become defaults for new sessions; Agy model choices may persist across sessions.</p>
         </div>
         <div className="faq-item">
         <h4 id="using-app-codex-shared-background-server" className="faq-question">Why does Codex Timeline ask me to turn off Codex&#x27;s shared background server?</h4>

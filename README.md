@@ -53,7 +53,7 @@ Input remains acknowledged in order; uncertain sends are never replayed.
 
 Agent panes can also show a native **Timeline** of messages and tool activity,
 with approvals, questions and model controls where the agent supports them. It
-covers Claude, Codex, Agy, Pi and Cursor in TUI mode and needs the optional
+covers Claude, Codex, Agy and Cursor in TUI mode and needs the optional
 **Herdcats Bridge** on the SSH computer. Install it from the Timeline screen:
 Herdcats downloads the pinned release, verifies its checksum and installs it to
 `~/.local/bin/herdcats-bridge`, with no sudo, background service or agent hooks.
@@ -62,9 +62,9 @@ as a background service. On launch and when returning to the
 foreground, the app checks GitHub's public release list for a newer Bridge and
 compares it with the connected computer's installed version; a dismissible
 notice offers an update, and nothing installs until you tap it. If a release has
-no verifiable checksum, the app shows manual instructions instead. Pi also needs the Herdcats Pi extension;
-see [Pi conversations](ios/docs/pi-conversations.md). The terminal view works
-without the bridge.
+no verifiable checksum, the app shows manual instructions instead. The Terminal
+view works without the bridge. Pi panes open in Terminal without changing
+session history, installed extensions, or preferences for other panes.
 
 While native Timeline is visible, Herdcats stops terminal snapshot polling,
 ANSI parsing and terminal Live-shell setup, and retires the pane's Live input
@@ -223,7 +223,7 @@ connected machine to show provider quota. It is not required for pane access.
 `main`, pull requests, and manual dispatch:
 
 - **Bridge:** on macOS and Linux, test, lint and build the Herdcats Bridge
-  release, test its installers, and run the Pi extension tests.
+  release and test its installers.
 - **iOS:** generate the Xcode project, check attachment-storage behavior and
   release preparation, build the app, and run Swift unit tests on an available
   iPhone simulator.

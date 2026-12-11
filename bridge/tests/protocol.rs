@@ -164,7 +164,8 @@ impl Peer {
         assert_eq!(x["result"]["capabilities"]["claude_timeline"], true);
         assert_eq!(x["result"]["capabilities"]["codex_daemon_stop"], true);
         assert_eq!(x["result"]["capabilities"]["codex_daemon_config"], true);
-        assert_eq!(x["result"]["capabilities"]["pi_extension_install"], true);
+        assert!(x["result"]["capabilities"].get("pi").is_none());
+        assert!(x["result"]["capabilities"].get("pi_extension_install").is_none());
         assert_eq!(x["result"]["capabilities"]["approvals"], true);
         assert_eq!(x["result"]["capabilities"]["questions"], true);
         for capability in ["git", "prompts", "routed_hosts"] {
@@ -254,9 +255,16 @@ fn missing_reference_and_unsupported_agent_never_guess_a_transcript() {
     assert_eq!(missing["data"]["code"], "session_reference_unavailable");
     assert!(!missing.to_string().contains("secret"));
     assert!(missing["data"].get("codex_daemon").is_none());
-    server.state.lock().unwrap()["panes"][0]["agent"] = json!("codex");
+    let mut state = server.state.lock().unwrap();
+    state["panes"][0]["agent"] = json!("pi");
+    state["panes"][0]["agent_session"] = json!({
+        "agent": "pi", "source": "herdr:pi", "kind": "path", "value": "/tmp/pi-session.jsonl"
+    });
+    drop(state);
     let unsupported = peer.next();
+    assert_eq!(unsupported["event"], "timeline.unavailable");
     assert_eq!(unsupported["data"]["code"], "unsupported_agent");
+    assert!(!unsupported.to_string().contains("secret"));
 }
 #[test]
 fn timeline_unavailable_carries_codex_daemon_for_codex_and_not_for_claude() {

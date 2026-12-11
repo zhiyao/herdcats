@@ -60,7 +60,7 @@ enum ScreenshotFixtures {
         }
     }
     static var paneAgent: String {
-        if collision || screen.hasPrefix("timeline-pi-") { return "pi" }
+        if collision { return "pi" }
         if screen == "timeline-question-codex-plan" || screen == "timeline-question-codex-async" { return "codex" }
         if screen == "timeline-question-claude" { return "claude" }
         if screen == "timeline-approval-codex" { return "codex" }
