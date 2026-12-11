@@ -89,7 +89,9 @@ export default function TermsPage() {
           unsupported requests remain in Terminal. Removing phone answers removes the Herdcats hook
           and deletes recorded requests. Bridge 0.5.0 model, effort, and thinking controls can also change
           agent preferences: Codex changes apply to the connected session, while Claude and Cursor defaults
-          and Agy model choices may persist across sessions.
+          and Agy model choices may persist across sessions. In older Herdcats builds with Pi Timeline,
+          Pi model and thinking changes applied to the connected session through the separately enabled
+          Herdcats Pi extension.
         </p>
         <p>
           Only when you tap &ldquo;Turn off Codex&rsquo;s shared daemon&rdquo; and confirm,

@@ -142,6 +142,13 @@ export default function PrivacyPage() {
           Cursor and Agy controls use supported native dialogs without the Claude/Codex recording hook.
         </p>
         <p>
+          On older Herdcats builds that supported Pi Timeline, a compatible Bridge, such as 0.5.0, could
+          receive supported conversation content and extension dialogs from the opt-in Herdcats Pi
+          extension over a local socket and send them to your phone over SSH. The extension ran
+          inside the connected Pi session and did not change Pi permission policies or grant project trust.
+          In current builds, Pi is available in Terminal.
+        </p>
+        <p>
           If you tap &ldquo;Turn off Codex&rsquo;s shared daemon&rdquo; and confirm, Herdcats Bridge
           sets <code>daemon_auto_start = false</code> in <code>~/.codex/config.toml</code> (or <code>$CODEX_HOME/config.toml</code> if you set <code>CODEX_HOME</code>),
           keeping a backup and leaving other settings unchanged. It also stops Codex&rsquo;s
