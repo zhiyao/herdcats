@@ -76,7 +76,7 @@ fn run() -> std::result::Result<(), &'static str> {
     }
     if command.as_deref() != Some("serve") || args.next().as_deref() != Some("--stdio") {
         return Err(
-            "usage: herdcats-bridge serve --stdio [--socket PATH] [--claude-root PATH] [--codex-root PATH] [--agy-root PATH] [--cursor-root PATH] [--poll-ms 50..5000]",
+            "usage: herdcats-bridge serve --stdio [--socket PATH] [--claude-root PATH] [--codex-root PATH] [--agy-root PATH] [--cursor-root PATH] [--poll-ms 50..5000]\nLegacy option: --pi-agent-dir PATH (ignored)",
         );
     }
     let mut socket = std::env::var_os("HERDR_SOCKET_PATH").map(PathBuf::from);
@@ -93,6 +93,7 @@ fn run() -> std::result::Result<(), &'static str> {
             "--codex-root" => codex_root = Some(value.into()),
             "--agy-root" => agy_root = Some(value.into()),
             "--cursor-root" => cursor_root = Some(value.into()),
+            "--pi-agent-dir" => {}
             "--poll-ms" => {
                 poll = value
                     .parse::<u64>()

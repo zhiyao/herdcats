@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use std::{
+    ffi::OsStr,
     fs,
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixListener,
@@ -114,6 +115,9 @@ struct Peer {
 }
 impl Peer {
     fn new(server: &Server) -> Self {
+        Self::with_args(server, &[])
+    }
+    fn with_args(server: &Server, extra_args: &[&OsStr]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_herdcats-bridge"))
             .args(["serve", "--stdio", "--socket"])
             .arg(&server.socket)
@@ -122,6 +126,8 @@ impl Peer {
             .arg("--codex-root")
             .arg(server.root.join("codex"))
             .args(["--poll-ms", "50"])
+            .args(extra_args)
+            .env("XDG_STATE_HOME", server.root.join("state"))
             // Daemon status is read from CODEX_HOME, not from --codex-root;
             // point it at an empty temp home so the host's real Codex daemon
             // never leaks into assertions.
@@ -201,6 +207,23 @@ fn snapshot_server_survives_a_client_disconnecting_before_its_request() {
     .snapshot();
     drop(server);
     assert_eq!(snapshot.unwrap().panes[0].pane_id, "w1:p1");
+}
+
+#[test]
+fn legacy_pi_agent_dir_keeps_claude_timeline_working() {
+    let server = Server::new();
+    let legacy_path = server.root.join("unused-pi-agent-dir");
+    server.transcript(SESSION, &row(SESSION, "first", "hello"));
+    let mut peer = Peer::with_args(
+        &server,
+        &[OsStr::new("--pi-agent-dir"), legacy_path.as_os_str()],
+    );
+    peer.initialize();
+    let snapshot = peer.watch();
+    assert_eq!(snapshot["event"], "timeline.snapshot");
+    assert_eq!(snapshot["data"]["identity"]["agent"], "claude");
+    assert_eq!(snapshot["data"]["entries"][0]["text"], "hello");
+    assert!(!legacy_path.exists());
 }
 
 #[test]

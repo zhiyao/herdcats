@@ -9,6 +9,7 @@
       "--claude-root": "defaults to HOME/.claude/projects",
       "--codex-root": "defaults to CODEX_HOME/sessions or HOME/.codex/sessions",
       "--poll-ms": "50..5000; default 300",
+      "--pi-agent-dir": "PATH is accepted and ignored for compatibility with older launchers",
       "--agy-root": "defaults to HOME/.gemini/antigravity-cli/brain; descriptor-pinned root; no symlink traversal",
       "--cursor-root": "defaults to HOME/.cursor/projects; descriptor-pinned root; no symlink traversal; transcripts are located by exact chat ID, never by project slug"
     }
