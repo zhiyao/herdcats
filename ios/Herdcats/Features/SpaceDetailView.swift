@@ -74,6 +74,13 @@ struct PaneDetailView: View {
         _selectedPaneID = State(initialValue: all.contains { $0.id == restoredPaneID } ? restoredPaneID ?? pane.id : pane.id)
     }
 
+#if DEBUG && targetEnvironment(simulator)
+    init(pane: PaneEntry, siblings: [PaneEntry], fixtureTimelineModes: [String: Bool]) {
+        self.init(pane: pane, siblings: siblings)
+        _timelineModes = State(initialValue: fixtureTimelineModes)
+    }
+#endif
+
     private var selectedPane: PaneEntry {
         siblings.first { $0.id == selectedPaneID } ?? pane
     }

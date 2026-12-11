@@ -209,13 +209,19 @@ final class AgentTimelineUITests: XCTestCase {
         }
     }
 
-    func testPiOpensInTerminalWithoutATimelineToggle() {
+    func testSavedPiTimelineOpensInTerminalAndPreservesSiblingChoice() {
         let app = XCUIApplication()
-        app.launchArguments = ["-hc.screenshots", "-hc.screen", "compose", "-hc.agent", "pi", "-hc.light"]
+        app.launchArguments = ["-hc.screenshots", "-hc.screen", "timeline-saved-pi", "-paneShowComposeByDefault", "YES", "-hc.light"]
         launch(app)
         XCTAssertTrue(app.descendants(matching: .any)["pane-compose-field"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["terminal-open-timeline"].exists)
         XCTAssertFalse(app.buttons["timeline-open-terminal"].exists)
+        XCTAssertFalse(app.scrollViews["agent-timeline-scroll"].exists)
+
+        let sibling = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Build the checkout screens")).firstMatch
+        XCTAssertTrue(sibling.waitForExistence(timeout: 5))
+        sibling.tap()
+        XCTAssertTrue(app.buttons["terminal-open-timeline"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.scrollViews["agent-timeline-scroll"].exists)
     }
     func testCodexStillSwitchesBetweenTimelineAndTerminal() {

@@ -39,6 +39,7 @@ enum ScreenshotFixtures {
     }
 
     private static let collision = screen == "agents-collision"
+    static let savedPiTimeline = screen == "timeline-saved-pi"
     static let projects = collision
         ? ["firstmate", "2ndmate-tingxiemao", "2ndmate-herdrcat"]
         : ["Herdcats", "Checkout redesign", "API performance"]
@@ -60,7 +61,7 @@ enum ScreenshotFixtures {
         }
     }
     static var paneAgent: String {
-        if collision { return "pi" }
+        if collision || savedPiTimeline { return "pi" }
         if screen == "timeline-question-codex-plan" || screen == "timeline-question-codex-async" { return "codex" }
         if screen == "timeline-question-claude" { return "claude" }
         if screen == "timeline-approval-codex" { return "codex" }
@@ -71,7 +72,8 @@ enum ScreenshotFixtures {
     }
     static var panes: [[String: Any]] {
         projects.indices.map { index in
-            ["pane_id": "p\(index)", "tab_id": "t\(index)", "workspace_id": "w\(index)",
+            let workspaceIndex = savedPiTimeline && index == 1 ? 0 : index
+            return ["pane_id": "p\(index)", "tab_id": "t\(workspaceIndex)", "workspace_id": "w\(workspaceIndex)",
              "agent": collision || index == 0 ? paneAgent : providers[index], "agent_status": statuses[index],
              "cwd": "/Users/demo/Projects/\(projects[index].lowercased().replacingOccurrences(of: " ", with: "-"))",
              "terminal_title_stripped": titles[index], "terminal_title": titles[index],
@@ -169,7 +171,9 @@ struct ScreenshotRootView: View {
             app.phase = .offline(host: "studio-mac", username: "demo")
             app.connectionBanner = .offline(message: "Offline · Connection lost", canRetry: true)
         }
-        app.connectionIdentity = ConnectionIdentity(host: "studio-mac", port: 22, username: "demo")
+        app.connectionIdentity = ConnectionIdentity(
+            host: ScreenshotFixtures.savedPiTimeline ? "saved-pi-fixture" : "studio-mac", port: 22, username: "demo"
+        )
         if ScreenshotFixtures.screen == "loading-audit-settings-warnings" {
             app.lastError = "Saving the connection failed."
         }
@@ -202,7 +206,7 @@ struct ScreenshotRootView: View {
             } else if ScreenshotFixtures.screen == "pane" || ScreenshotFixtures.screen == "agent-pane" || ["keys", "compose", "voice", "turn-interrupted", "optional-upgrade-menu"].contains(ScreenshotFixtures.screen) || ScreenshotFixtures.screen.hasPrefix("timeline") {
                 NavigationStack {
                     if let pane = try? JSONDecoder().decode(PaneEntry.self, from: Data(ScreenshotFixtures.json(ScreenshotFixtures.panes[0]).utf8)) {
-                        PaneDetailView(pane: pane)
+                        paneDetail(pane)
                             .connectionStatusBanner(appModel: model)
                             .toolbar {
                                 if ScreenshotFixtures.screen == "timeline-offline-transition" {
@@ -237,6 +241,18 @@ struct ScreenshotRootView: View {
                 value = .accessibility3
             }
         }
+    }
+
+    private func paneDetail(_ pane: PaneEntry) -> PaneDetailView {
+        if ScreenshotFixtures.savedPiTimeline,
+           let scope = model.paneConnectionIdentity,
+           let sibling = try? JSONDecoder().decode(PaneEntry.self, from: Data(ScreenshotFixtures.json(ScreenshotFixtures.panes[1]).utf8)) {
+            return PaneDetailView(pane: pane, siblings: [pane, sibling], fixtureTimelineModes: [
+                "\(scope.storageKey)#\(pane.id)": true,
+                "\(scope.storageKey)#\(sibling.id)": false,
+            ])
+        }
+        return PaneDetailView(pane: pane)
     }
 }
 /// Static, isolated presentation fixtures. These never dial a host or alter saved machines.
