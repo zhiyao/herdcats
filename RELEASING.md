@@ -144,7 +144,7 @@ new published assets are verified.
 3. Merge through passing Bridge, iOS and Web CI. From a checkout with the merged
    source, run `scripts/bridge-release-tag.sh <version>` for the new version.
    It checks `origin/main` and CI, then asks before tagging and before publishing.
-   unmerged preparation branch.
+   Never tag an unmerged preparation branch.
 4. Review the workflow's draft: four native binaries, `install.sh`, and
    `SHA256SUMS`. Check all four checksummed assets, the installer's
    rendered-template digest, and the binary's version/protocol/agent report.

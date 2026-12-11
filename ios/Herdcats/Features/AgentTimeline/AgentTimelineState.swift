@@ -540,14 +540,15 @@ import Observation
     }
     func change(model: String? = nil, effort: String? = nil) async {
         guard !isChanging, supported, let client, let identity, let generation else { return }
+        let requiresSessionGuard = ["antigravity_cli", "cursor"].contains(TimelineAgentAvailability.canonical(identity.agent) ?? "")
         isChanging = true
         errorMessage = nil
         let scope = scope
         do {
             let payload = try await client.setModel(model: model, effort: effort,
                 expect: AgentModelExpectation(model: pair.model?.id, effort: pair.effort,
-                    identity: ["antigravity_cli", "cursor"].contains(TimelineAgentAvailability.canonical(identity.agent) ?? "") ? identity : nil,
-                    generation: ["antigravity_cli", "cursor"].contains(TimelineAgentAvailability.canonical(identity.agent) ?? "") ? generation : nil))
+                    identity: requiresSessionGuard ? identity : nil,
+                    generation: requiresSessionGuard ? generation : nil))
             guard self.scope == scope, self.identity == identity, self.generation == generation else { return }
             try apply(payload)
         } catch {
