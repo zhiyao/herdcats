@@ -551,8 +551,12 @@ enum TimelineAgentAvailability {
     }
     static func supports(agent: String?) -> Bool { canonical(agent) != nil }
 
+    static func supportsPaneTimeline(agent: String?, isCoreMode: Bool) -> Bool {
+        !isCoreMode && supports(agent: agent)
+    }
+
     static func showsTimeline(agent: String?, isCoreMode: Bool, savedChoice: Bool?, defaultTimeline: Bool) -> Bool {
-        guard !isCoreMode, supports(agent: agent) else { return false }
+        guard supportsPaneTimeline(agent: agent, isCoreMode: isCoreMode) else { return false }
         return savedChoice ?? defaultTimeline
     }
 

@@ -209,7 +209,7 @@ struct PaneDetailView: View {
     private var isSplit: Bool { slotActions?.isSplit == true }
 
     private var supportsTimelineToggle: Bool {
-        !appModel.isCoreMode && TimelineAgentAvailability.supports(agent: selectedPane.agent)
+        TimelineAgentAvailability.supportsPaneTimeline(agent: selectedPane.agent, isCoreMode: appModel.isCoreMode)
     }
 
     private var timelineToggleButton: some View {
