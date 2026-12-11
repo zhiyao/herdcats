@@ -139,8 +139,8 @@ new published assets are verified.
    version in `bridge/scripts/install.sh`, agent list in setup metadata, workflow dispatch
    default, setup metadata, and `bridge/release-notes.txt`.
 2. Run locked Rust tests, Clippy, a release build, and the Python bridge
-   installer/distribution tests. Automated fixtures do not establish
-   compatibility with additional CLI versions.
+   installer/distribution tests. Review the [known limits for Cursor conversations](ios/docs/cursor-conversations.md#known-limits).
+   Automated fixtures do not establish compatibility with additional CLI versions.
 3. Merge through passing Bridge, iOS and Web CI. From a checkout with the merged
    source, run `scripts/bridge-release-tag.sh <version>` for the new version.
    It checks `origin/main` and CI, then asks before tagging and before publishing.
