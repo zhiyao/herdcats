@@ -56,12 +56,10 @@ struct AgentTimelineIdentity: Codable, Equatable, Sendable {
     let terminalId: String
     let agent: String
     let nativeSessionId: String
-    var nativeInstanceId: String? = nil
 }
 struct AgentBridgeCapabilities: Codable, Equatable, Sendable {
     let claudeTimeline: Bool
     var agy: Bool = false
-    var pi: Bool = false
     var cursor: Bool = false
     var cursorPrompts: Bool = false
     var codexTimeline: Bool? = false
@@ -71,12 +69,10 @@ struct AgentBridgeCapabilities: Codable, Equatable, Sendable {
     var approvals: Bool? = nil
     var recordContent: Bool? = nil
     var modelControl: Bool = false
-    var piExtensionInstall: Bool = false
 
     init(
         claudeTimeline: Bool,
         agy: Bool = false,
-        pi: Bool = false,
         cursor: Bool = false,
         cursorPrompts: Bool = false,
         codexTimeline: Bool? = false,
@@ -88,7 +84,6 @@ struct AgentBridgeCapabilities: Codable, Equatable, Sendable {
         modelControl: Bool = false
     ) {
         self.agy = agy
-        self.pi = pi
         self.cursor = cursor
         self.cursorPrompts = cursorPrompts
         self.claudeTimeline = claudeTimeline
@@ -104,11 +99,9 @@ struct AgentBridgeCapabilities: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.agy = try container.decodeIfPresent(Bool.self, forKey: .agy) ?? false
-        self.pi = try container.decodeIfPresent(Bool.self, forKey: .pi) ?? false
         self.cursor = try container.decodeIfPresent(Bool.self, forKey: .cursor) ?? false
         self.cursorPrompts = try container.decodeIfPresent(Bool.self, forKey: .cursorPrompts) ?? false
         self.modelControl = try container.decodeIfPresent(Bool.self, forKey: .modelControl) ?? false
-        self.piExtensionInstall = try container.decodeIfPresent(Bool.self, forKey: .piExtensionInstall) ?? false
         self.claudeTimeline = try container.decode(Bool.self, forKey: .claudeTimeline)
         self.codexTimeline = try container.decodeIfPresent(Bool.self, forKey: .codexTimeline) ?? false
         self.codexDaemonConfig = try container.decodeIfPresent(Bool.self, forKey: .codexDaemonConfig) ?? false
@@ -116,85 +109,6 @@ struct AgentBridgeCapabilities: Codable, Equatable, Sendable {
         self.questions = try container.decodeIfPresent(Bool.self, forKey: .questions)
         self.approvals = try container.decodeIfPresent(Bool.self, forKey: .approvals)
         self.recordContent = try container.decodeIfPresent(Bool.self, forKey: .recordContent)
-    }
-}
-
-/// `herdcats-bridge pi-extension status|install`, judged by file hashes.
-enum PiExtensionStatus: String, Sendable { case missing, outdated, current, modified }
-struct PiExtensionResult: Equatable, Sendable {
-    let status: PiExtensionStatus?
-    let dir: String?
-    let error: String?
-
-    static func parse(_ raw: String) throws -> Self {
-        struct Payload: Decodable { let status: String?; let dir: String?; let error: String? }
-        let line = raw.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
-        let payload = try JSONDecoder().decode(Payload.self, from: Data(line.utf8))
-        return Self(status: payload.status.flatMap(PiExtensionStatus.init(rawValue:)), dir: payload.dir, error: payload.error)
-    }
-}
-enum PiExtensionAction: Equatable, Sendable {
-    case install, update, reload
-    var label: String {
-        switch self {
-        case .install: "Install Pi extension"
-        case .update: "Update Pi extension"
-        case .reload: "Type /reload"
-        }
-    }
-}
-struct PiExtensionHint: Equatable, Sendable {
-    let title: String
-    let detail: String
-    let action: PiExtensionAction?
-}
-enum PiExtensionPresentation {
-    static let modifiedTitle = "The Herdcats Pi extension was changed on this computer"
-
-    /// Installation is opt-in: each action needs a tap. Reload only types the
-    /// command; the user presses Enter in Terminal, where any draft is visible.
-    static func hint(result: PiExtensionResult, agentStatus: String?) -> PiExtensionHint {
-        let dir = displayPath(result.dir ?? "~/.pi/agent/extensions/herdcats")
-        if result.error == "pi_extension_modified" || result.status == .modified {
-            return PiExtensionHint(title: modifiedTitle,
-                detail: "The files in \(dir) don’t match any Herdcats release, so Herdcats won’t replace them. Update or remove them at your desk, then run /reload in Pi.",
-                action: nil)
-        }
-        if result.error == "pi_agent_dir_unavailable" {
-            return PiExtensionHint(title: "Pi isn’t set up for this account",
-                detail: "Herdcats couldn’t find Pi’s settings folder on this computer. Start Pi once on this SSH computer, then check again.",
-                action: nil)
-        }
-        switch result.status {
-        case .missing:
-            return PiExtensionHint(title: "Install the Herdcats Pi extension",
-                detail: "Adds a small extension to Pi on this computer (\(dir)) so your phone can show this conversation and send prompts. Nothing else changes.",
-                action: .install)
-        case .outdated:
-            return PiExtensionHint(title: "Update the Herdcats Pi extension",
-                detail: "This computer has an older Herdcats Pi extension. Updating replaces only its files in \(dir) with the version that matches Herdcats Bridge.",
-                action: .update)
-        case .current:
-            let idle = ["idle", "done"].contains(agentStatus ?? "")
-            return PiExtensionHint(title: "Reload Pi to finish",
-                detail: idle
-                    ? "The extension is installed. Pi loads it on /reload. Tap Type /reload, then press Enter in Terminal."
-                    : "The extension is installed. When Pi is idle, run /reload in Terminal to load it.",
-                action: idle ? .reload : nil)
-        case .modified, nil:
-            return PiExtensionHint(title: "Couldn’t check the Herdcats Pi extension",
-                detail: "Check the host, then try again. You can continue in Terminal.", action: nil)
-        }
-    }
-
-    /// A bridge update refreshes only an older Herdcats extension the user installed before.
-    static func refreshesAfterBridgeUpdate(_ status: PiExtensionStatus?) -> Bool { status == .outdated }
-
-    /// `/Users/<name>/…` or `/home/<name>/…` shown as `~/…`.
-    static func displayPath(_ path: String) -> String {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count > 3, parts[0].isEmpty, parts[1] == "Users" || parts[1] == "home" else { return path }
-        return "~/" + parts.dropFirst(3).joined(separator: "/")
     }
 }
 
@@ -328,7 +242,6 @@ struct AgentBridgePayload: Codable, Sendable {
     var justification: String?
     var environment: String?
     var message: String?
-    var dialogOptions: [String]?
     var value: String?
     var title: String?
     var options: [AgentApprovalOption]?
@@ -632,18 +545,22 @@ enum TimelineAgentAvailability {
     static func canonical(_ agent: String?) -> String? {
         switch agent {
         case "agy", "antigravity_cli": return "antigravity_cli"
-        case "claude", "codex", "pi", "cursor": return agent
+        case "claude", "codex", "cursor": return agent
         default: return nil
         }
     }
     static func supports(agent: String?) -> Bool { canonical(agent) != nil }
-    /// Pi's path reference is `<timestamp>_<uuid>.jsonl` while the timeline names
-    /// the session by its bare UUID; every other agent compares exactly.
-    static func sameSession(agent: String?, live: String?, native: String) -> Bool {
-        guard let live else { return false }
-        if live == native { return true }
-        return canonical(agent) == "pi" && live.hasSuffix("_" + native)
+
+    static func supportsPaneTimeline(agent: String?, isCoreMode: Bool) -> Bool {
+        !isCoreMode && supports(agent: agent)
     }
+
+    static func showsTimeline(agent: String?, isCoreMode: Bool, savedChoice: Bool?, defaultTimeline: Bool) -> Bool {
+        guard supportsPaneTimeline(agent: agent, isCoreMode: isCoreMode) else { return false }
+        return savedChoice ?? defaultTimeline
+    }
+
+    static func sameSession(live: String?, native: String) -> Bool { live == native }
     static func matchesSession(agent: String, referenceAgent: String?, source: String?, identityAgent: String, referenceKind: String = "id") -> Bool {
         guard let canonical = canonical(identityAgent), Self.canonical(agent) == canonical,
               Self.canonical(referenceAgent) == canonical else { return false }
@@ -858,50 +775,5 @@ struct AgentModelExpectation: Encodable, Sendable {
         try c.encode(effort, forKey: .effort)
         try c.encodeIfPresent(identity, forKey: .identity)
         try c.encodeIfPresent(generation, forKey: .generation)
-    }
-}
-
-/// Pi forwards the exact extension dialog; boolean confirmation never implies
-/// a permission scope. Custom dialogs remain in Terminal.
-enum AgentPiDialogValue: Encodable, Equatable, Sendable {
-    case boolean(Bool), text(String)
-    func encode(to encoder: Encoder) throws {
-        var value = encoder.singleValueContainer()
-        switch self {
-        case .boolean(let flag): try value.encode(flag)
-        case .text(let text): try value.encode(text)
-        }
-    }
-}
-struct AgentPiDialog: Equatable, Sendable {
-    let identity: AgentTimelineIdentity
-    let generation: UInt64
-    let requestId: String
-    let kind: String
-    let title: String
-    let message: String?
-    let options: [String]
-    let value: String?
-    var isTerminalOnly: Bool { !["confirm", "select", "input"].contains(kind) }
-    func accepts(_ answer: AgentPiDialogValue) -> Bool {
-        switch (kind, answer) {
-        case ("confirm", .boolean): return true
-        case ("select", .text(let text)): return options.contains(text)
-        case ("input", .text(let text)): return text.utf8.count <= 65536
-        default: return false
-        }
-    }
-    static func decode(_ payload: AgentBridgePayload) throws -> Self {
-        guard let identity = payload.identity, identity.agent == "pi", let generation = payload.generation,
-              let requestId = payload.requestId, !requestId.isEmpty, requestId.utf8.count <= 264,
-              let kind = payload.kind, kind.utf8.count <= 64,
-              let title = payload.title, title.utf8.count <= 8192,
-              (payload.message?.utf8.count ?? 0) <= 8192,
-              (payload.value?.utf8.count ?? 0) <= 65536 else { throw AgentBridgeError.invalidFrame }
-        let options = payload.dialogOptions ?? []
-        guard options.count <= 100, options.allSatisfy({ $0.utf8.count <= 8192 }),
-              kind != "select" || (!options.isEmpty && Set(options).count == options.count) else { throw AgentBridgeError.invalidFrame }
-        return Self(identity: identity, generation: generation, requestId: requestId, kind: kind,
-            title: title, message: payload.message, options: options, value: payload.value)
     }
 }

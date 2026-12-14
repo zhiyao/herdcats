@@ -277,10 +277,6 @@ extension AgentTimelineView {
                 if AgentTimelineScreenshotFixture.showsQuestion {
                     bridgeCapabilities = AgentBridgeCapabilities(claudeTimeline: true, codexTimeline: true, recordContent: true, approvals: true, questions: true)
                 }
-                if ScreenshotFixtures.screen.hasPrefix("timeline-pi-") {
-                    bridgeCapabilities = AgentBridgeCapabilities(claudeTimeline: true, pi: true)
-                    bridgeCapabilities?.piExtensionInstall = true
-                }
                 if ScreenshotFixtures.screen == "timeline-audit-hooks" {
                     let key = PhoneAnswersStore.Key(target: setupTarget, generation: .init(rawValue: 1), agent: "codex")
                     await appModel.phoneAnswers.check(key, force: true) {
@@ -293,14 +289,6 @@ extension AgentTimelineView {
                         paneId: paneId,
                         helperInstalled: fixtureHelperInstalled || (retry > 0 && ProcessInfo.processInfo.arguments.contains("-hc.timeline-helper-installed"))
                     ), owner: owner)
-                    if ScreenshotFixtures.screen == "timeline-pi-overflow" {
-                        try await Task.sleep(for: .seconds(12))
-                        for (batch, start) in stride(from: 2, through: 1050, by: 1000).enumerated() {
-                            try timeline.consume(AgentTimelineScreenshotFixture.overflowFrame(
-                                paneId: paneId, start: start, end: min(start + 999, 1050), seq: batch + 2), owner: owner)
-                            try await Task.sleep(for: .milliseconds(30))
-                        }
-                    }
                     if AgentTimelineScreenshotFixture.showsApproval {
                         try timeline.consume(AgentTimelineScreenshotFixture.approvalFrame(paneId: paneId, agent: ScreenshotFixtures.paneAgent), owner: owner)
                         AgentTimelineScreenshotFixture.prepareApprovalResponse(approvalResponse, pending: timeline.pendingApproval)
@@ -395,7 +383,7 @@ extension AgentTimelineView {
 
     static func historyPageErrorMessage(for error: Error) -> String {
         if let bridgeError = error as? AgentBridgeError,
-           ["pi_state_too_large", "record_too_large"].contains(bridgeError.code) {
+           bridgeError.code == "record_too_large" {
             return "An earlier message exceeds the 1 MiB Timeline limit. Continue in Terminal."
         }
         return "Earlier messages could not load. Pull down to try again."
@@ -448,7 +436,6 @@ extension AgentTimelineView {
             try Task.checkCancellation()
             guard isCurrent else { throw CancellationError() }
             timeline.modelControl.connect(client, supported: capabilities?.modelControl == true)
-            timeline.connectPi(capabilities?.pi == true ? client : nil)
             timeline.connectPrompts(capabilities?.cursorPrompts == true ? client : nil)
             attach(client)
             publish(recorded)

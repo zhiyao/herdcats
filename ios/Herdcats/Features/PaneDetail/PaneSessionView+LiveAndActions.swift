@@ -515,13 +515,7 @@ extension PaneSessionView {
                 guard let owned=appModel.ownership.transportGeneration else {throw HerdrError.notConnected}
                 isTimelineSending=true
                 defer {isTimelineSending=false}
-                if identity.agent == "pi", text.hasPrefix("/") {
-                    // The Pi extension only injects plain messages, so a slash
-                    // command takes the same verified terminal path as Codex.
-                    try await appModel.connection.submitTimelinePrompt(text:text,identity:identity,owned:owned)
-                } else if identity.agent == "pi" {
-                    try await timeline.submitPiPrompt(text)
-                } else if identity.agent == "cursor" {
+                if identity.agent == "cursor" {
                     do { try await timeline.submitCursorPrompt(text) }
                     catch { throw HerdrError.invalidConfiguration(CursorPromptPolicy.message(forCode: (error as? AgentBridgeError)?.code)) }
                 } else {

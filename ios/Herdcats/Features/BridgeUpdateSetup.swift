@@ -288,7 +288,7 @@ private struct BridgeUpdateSheet: View {
             reason: .updateRequired, agent: nil, installedVersion: setup.prompt.installed,
             pinnedVersion: setup.prompt.available.version,
             installAvailable: setup.installRelease != nil,
-            dismissLabel: "Not now", showsPiExtensionReminder: true, installedLabel: "Done",
+            dismissLabel: "Not now", installedLabel: "Done",
             isChecking: false, feedback: setup.feedback,
             stage: setup.stage, target: setup.prompt.host,
             canInstall: appModel.isReadyForTerminalInput

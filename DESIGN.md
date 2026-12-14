@@ -151,7 +151,7 @@ img.pixel, canvas.pixel {
 - Bound related form warnings together in one scrolling notice area. Tabs divide a combined 55% height budget between screen notices and the tab notice; empty notice regions are absent from accessibility. Keep primary sheet actions as primary buttons below feedback notices.
 - Own connection and machine-switch notices once per tab, outside navigation and split columns. A failed machine switch takes priority over connection status. Preserve reconnect callbacks, dismiss actions, and progress indicators.
 - Offline Retry lives in the bottom notice. Empty states may keep their cats and explanation, but do not repeat Retry or overlay recovery cards over cached output.
-- Form errors and load failures use the same surface and bottom inset. Keep field validation beside its field, provider-specific quota actions on their cards, and trust verification in its dedicated flow. Timeline availability and Pi extension recovery use the shared bottom notice above the composer; long guidance scrolls within the usable area.
+- Form errors and load failures use the same surface and bottom inset. Keep field validation beside its field, provider-specific quota actions on their cards, and trust verification in its dedicated flow. Timeline availability uses the shared bottom notice above the composer; long guidance scrolls within the usable area.
 - Call the hook-based feature **Approvals and questions** in user-facing copy, including Settings, setup, progress, confirmation, and errors.
 - Verify light and dark appearances, large text, and Timeline with its keyboard and composer open.
 

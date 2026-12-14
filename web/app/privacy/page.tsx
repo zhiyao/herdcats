@@ -119,7 +119,7 @@ export default function PrivacyPage() {
           or session contents, only the network metadata GitHub normally sees (such as your IP address). The result
           is cached on your device. A newer Bridge is never installed without your explicit action; if its
           checksum cannot be verified, the app shows manual instructions instead. Herdcats Bridge reads the
-          agent session transcript on that machine (Claude, Codex, Agy, Pi, and Cursor Agent with Bridge 0.5.0; Pi also requires its opt-in extension) and sends it to your phone
+          agent session transcript on that machine (Claude, Codex, Agy, and Cursor Agent with Bridge 0.5.0) and sends it to your phone
           over the same SSH connection. It reads and streams session history only while Timeline is open; there is no background
           service. Downloads are checksum-verified but not code-signed or notarized. Delete the
           file to uninstall it after removing phone answers if you enabled that optional feature.
@@ -137,13 +137,16 @@ export default function PrivacyPage() {
           Bridge 0.5.0 can also change a supported agent&rsquo;s model and reasoning effort or thinking level when you
           choose those controls. Codex changes are session-only; Claude choices can become defaults
           for new sessions, Cursor choices also become defaults, and Agy model choices may persist.
-          Pi controls use the separately enabled Herdcats Pi extension in the connected session.
         </p>
         <p>
-          Pi&rsquo;s optional extension runs inside your Pi session and sends supported conversation content
-          and extension dialogs to Herdcats Bridge over a local socket, then to your phone over SSH.
-          It must be installed and enabled separately; it does not change Pi permission policies or grant project trust.
           Cursor and Agy controls use supported native dialogs without the Claude/Codex recording hook.
+        </p>
+        <p>
+          On older Herdcats builds that supported Pi Timeline, a compatible Bridge, such as 0.5.0, could
+          receive supported conversation content and extension dialogs from the opt-in Herdcats Pi
+          extension over a local socket and send them to your phone over SSH. The extension ran
+          inside the connected Pi session and did not change Pi permission policies or grant project trust.
+          In current builds, Pi is available in Terminal.
         </p>
         <p>
           If you tap &ldquo;Turn off Codex&rsquo;s shared daemon&rdquo; and confirm, Herdcats Bridge

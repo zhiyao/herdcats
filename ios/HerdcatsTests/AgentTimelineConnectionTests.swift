@@ -278,7 +278,7 @@ extension AgentTimelineConnectionTests {
     }
 
     @Test func currentHandshakeFailurePublishesFreshMetadataBeforeFailure() async throws {
-        for code in ["pi_bridge_required", "agy_bridge_required", "cursor_bridge_required"] {
+        for code in ["agy_bridge_required", "cursor_bridge_required"] {
             let h = TimelineRunHarness(), task = h.start()
             try await h.opening.wait()
             #expect(h.state.phase == .loading)
@@ -288,7 +288,7 @@ extension AgentTimelineConnectionTests {
             #expect(h.published.last?.version == "99.0.0")
             #expect(h.published.last?.capabilities?.modelControl == true)
             #expect(h.state.phase == .unavailable(code))
-            let agent = code == "pi_bridge_required" ? "pi" : code == "agy_bridge_required" ? "antigravity_cli" : "cursor"
+            let agent = code == "agy_bridge_required" ? "antigravity_cli" : "cursor"
             let explanation = AgentTimelineView.explanation(code, agent: agent, installedVersion: h.published.last?.version)
             #expect(explanation.contains("directory"))
             #expect(h.phases == [.loading, .unavailable(code)])
@@ -301,7 +301,7 @@ extension AgentTimelineConnectionTests {
             try await h.opening.wait()
             let lookup = ExternallyReleasedWait<Void>(), release = ExternallyReleasedWait<Void>()
             h.metadataHook = { lookup.release(()); _ = try? await release.wait() }
-            h.opened.fail(AgentBridgeError.unavailable("pi_bridge_required"))
+            h.opened.fail(AgentBridgeError.unavailable("agy_bridge_required"))
             try await lookup.wait()
             #expect(h.state.phase == .loading)
             #expect(h.published.count == 1)
@@ -316,7 +316,7 @@ extension AgentTimelineConnectionTests {
             case "offline": h.update(connection: .init(phase: .offline(host: "h", username: "u"), generation: nil))
             case "generation": h.update(connection: .init(phase: h.key.connection.phase, generation: .init(rawValue: 2)))
             case "pane": h.key = .init(paneId: "p2", agent: h.key.agent, connection: h.key.connection, isActive: true, retry: 0)
-            case "agent": h.key = .init(paneId: "p1", agent: "pi", connection: h.key.connection, isActive: true, retry: 0)
+            case "agent": h.key = .init(paneId: "p1", agent: "antigravity_cli", connection: h.key.connection, isActive: true, retry: 0)
             default: h.update()
             }
             h.recorded = .init(capabilities: .init(claudeTimeline: true), version: "99.0.0")

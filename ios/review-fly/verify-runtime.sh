@@ -11,19 +11,14 @@ review_bridge_info=$("$review_bundle/bin/herdcats-bridge" --version-json) || fai
 printf '%s\n' "$review_bridge_info" | jq -e \
     --arg version "$HERDCATS_BRIDGE_VERSION" \
     '.name == "herdcats-bridge" and .version == $version and .protocol == 1
-     and .herdr_protocol == 22 and (.agents | index("pi") != null)' >/dev/null \
-    || fail "bridge version or Pi capability mismatch"
+     and .herdr_protocol == 22' >/dev/null \
+    || fail "bridge version or protocol mismatch"
 
 if [ "$#" -gt 0 ]; then
     review_home=$1
     [ -x "$review_home/.local/bin/herdcats-bridge" ] || fail "home bridge is not executable"
     cmp -s "$review_bundle/bin/herdcats-bridge" "$review_home/.local/bin/herdcats-bridge" \
         || fail "home bridge differs from image"
-    for review_file in index.ts runtime.mjs README.md; do
-        cmp -s "$review_bundle/extensions/herdcats/$review_file" \
-            "$review_home/.pi/agent/extensions/herdcats/$review_file" \
-            || fail "home Pi extension differs from image: $review_file"
-    done
 fi
-printf 'Review runtime verified: Herdr %s, Pi %s, Herdcats bridge/extension %s\n' \
+printf 'Review runtime verified: Herdr %s, Pi %s, Herdcats Bridge %s\n' \
     "$HERDR_VERSION" "$PI_VERSION" "$HERDCATS_BRIDGE_VERSION"

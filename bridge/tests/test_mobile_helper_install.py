@@ -32,6 +32,11 @@ class MobileHelperInstallationTests(unittest.TestCase):
         source = SOURCE.read_text()
         version = re.search(r'static let version = "([^"]+)"', source)[1]
         agents = re.findall(r'"([^"\n]+)"', re.search(r'static let agents: \[String\] = \[(.*?)\]', source)[1])
+        if version == '0.5.0':
+            # Reconstruct the published installer's binary contract, not the
+            # current app's Timeline allowlist. The pin still uses 0.5.0.
+            release = ROOT / 'compatibility/release/v0.5.0-preparation.json'
+            agents = json.loads(release.read_text())['agents']
         self.report = {'agents': agents, 'herdr_protocol': 22, 'name': 'herdcats-bridge', 'protocol': 1, 'version': version}
         self.binary = self.root / 'binary'
         self.binary.write_text('#!/bin/sh\nprintf \'%s\\n\' \'' + json.dumps(self.report, separators=(',', ':')) + "'\n")

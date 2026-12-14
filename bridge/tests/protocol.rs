@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use std::{
+    ffi::OsStr,
     fs,
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixListener,
@@ -114,6 +115,9 @@ struct Peer {
 }
 impl Peer {
     fn new(server: &Server) -> Self {
+        Self::with_args(server, &[])
+    }
+    fn with_args(server: &Server, extra_args: &[&OsStr]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_herdcats-bridge"))
             .args(["serve", "--stdio", "--socket"])
             .arg(&server.socket)
@@ -122,6 +126,8 @@ impl Peer {
             .arg("--codex-root")
             .arg(server.root.join("codex"))
             .args(["--poll-ms", "50"])
+            .args(extra_args)
+            .env("XDG_STATE_HOME", server.root.join("state"))
             // Daemon status is read from CODEX_HOME, not from --codex-root;
             // point it at an empty temp home so the host's real Codex daemon
             // never leaks into assertions.
@@ -164,7 +170,8 @@ impl Peer {
         assert_eq!(x["result"]["capabilities"]["claude_timeline"], true);
         assert_eq!(x["result"]["capabilities"]["codex_daemon_stop"], true);
         assert_eq!(x["result"]["capabilities"]["codex_daemon_config"], true);
-        assert_eq!(x["result"]["capabilities"]["pi_extension_install"], true);
+        assert!(x["result"]["capabilities"].get("pi").is_none());
+        assert!(x["result"]["capabilities"].get("pi_extension_install").is_none());
         assert_eq!(x["result"]["capabilities"]["approvals"], true);
         assert_eq!(x["result"]["capabilities"]["questions"], true);
         for capability in ["git", "prompts", "routed_hosts"] {
@@ -200,6 +207,23 @@ fn snapshot_server_survives_a_client_disconnecting_before_its_request() {
     .snapshot();
     drop(server);
     assert_eq!(snapshot.unwrap().panes[0].pane_id, "w1:p1");
+}
+
+#[test]
+fn legacy_pi_agent_dir_keeps_claude_timeline_working() {
+    let server = Server::new();
+    let legacy_path = server.root.join("unused-pi-agent-dir");
+    server.transcript(SESSION, &row(SESSION, "first", "hello"));
+    let mut peer = Peer::with_args(
+        &server,
+        &[OsStr::new("--pi-agent-dir"), legacy_path.as_os_str()],
+    );
+    peer.initialize();
+    let snapshot = peer.watch();
+    assert_eq!(snapshot["event"], "timeline.snapshot");
+    assert_eq!(snapshot["data"]["identity"]["agent"], "claude");
+    assert_eq!(snapshot["data"]["entries"][0]["text"], "hello");
+    assert!(!legacy_path.exists());
 }
 
 #[test]
@@ -254,9 +278,16 @@ fn missing_reference_and_unsupported_agent_never_guess_a_transcript() {
     assert_eq!(missing["data"]["code"], "session_reference_unavailable");
     assert!(!missing.to_string().contains("secret"));
     assert!(missing["data"].get("codex_daemon").is_none());
-    server.state.lock().unwrap()["panes"][0]["agent"] = json!("codex");
+    let mut state = server.state.lock().unwrap();
+    state["panes"][0]["agent"] = json!("pi");
+    state["panes"][0]["agent_session"] = json!({
+        "agent": "pi", "source": "herdr:pi", "kind": "path", "value": "/tmp/pi-session.jsonl"
+    });
+    drop(state);
     let unsupported = peer.next();
+    assert_eq!(unsupported["event"], "timeline.unavailable");
     assert_eq!(unsupported["data"]["code"], "unsupported_agent");
+    assert!(!unsupported.to_string().contains("secret"));
 }
 #[test]
 fn timeline_unavailable_carries_codex_daemon_for_codex_and_not_for_claude() {

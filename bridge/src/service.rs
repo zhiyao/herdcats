@@ -3,7 +3,6 @@ use crate::{
     Result,
     adapter::Adapter,
     agy::AgyAdapter,
-    pi::PiAdapter,
     cursor::CursorAdapter,
     approval_match::{self, PendingRequest, Resolution},
     approval_screen::{self, ApprovalDialog, OptionKey},
@@ -49,7 +48,6 @@ impl InteractionError {
 }
 type InteractionResult<T> = std::result::Result<T, InteractionError>;
 
-const PI_TRANSPORT_DELAYED: &str = "pi_transport_delayed";
 
 /// One successful poll: the verified identity, whether the timeline reset, the
 /// agent status, and descriptor clones for interaction/model tail reads.
@@ -67,8 +65,6 @@ struct Identity {
     terminal_id: String,
     agent: String,
     native_session_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    native_instance_id: Option<String>,
 }
 struct PendingApproval {
     identity: Identity,
@@ -266,8 +262,6 @@ struct Watch {
     model_stamp: Option<(u64, (i64, i64))>,
     last_model: Option<(String, Option<String>)>,
     model_override: Option<ModelOverride>,
-    pi_state: Option<Value>,
-    pi_dialog: Option<Value>,
 }
 // Last supported-CLI Codex discovery attempt and failure backoff are kept in
 // memory so repeated background status reads never respawn the CLI. Explicit
@@ -324,7 +318,6 @@ pub struct Service {
     // settings.json beside the configured (non-canonicalized) Claude root's
     // parent; `~/.claude/projects` -> `~/.claude/settings.json`.
     claude_settings_path: Option<PathBuf>,
-    pi_agent_dir: Option<PathBuf>,
 }
 pub fn page(entries: &[Entry], before: usize) -> Value {
     page_with_more(entries, before, false)
@@ -384,7 +377,6 @@ impl Service {
             Box::new(ClaudeAdapter::new(resolver.clone())),
             Box::new(CodexAdapter::new(codex_resolver.clone())),
             Box::new(AgyAdapter::new(AgyAdapter::default_root())),
-            Box::new(PiAdapter::new(PiAdapter::default_root())),
             Box::new(CursorAdapter::new(CursorAdapter::default_root())),
         ];
         Self {
@@ -413,7 +405,6 @@ impl Service {
             spool_dir: spool::resolve_spool_dir(),
             include_model_control: false,
             claude_settings_path: None,
-            pi_agent_dir: crate::pi::default_agent_dir(),
         }
     }
     pub fn invalidate_codex_daemon_cache(&mut self) {
@@ -469,7 +460,6 @@ impl Service {
             Box::new(ClaudeAdapter::new(self.resolver.clone())),
             Box::new(CodexAdapter::new(self.codex_resolver.clone())),
             Box::new(AgyAdapter::new(AgyAdapter::default_root())),
-            Box::new(PiAdapter::new(PiAdapter::default_root())),
             Box::new(CursorAdapter::new(CursorAdapter::default_root())),
         ];
         self
@@ -478,95 +468,6 @@ impl Service {
         self.adapters.retain(|a| a.name() != "antigravity_cli");
         self.adapters.push(Box::new(AgyAdapter::new(Some(root))));
         self
-    }
-    pub fn with_pi_agent_dir(mut self, root: PathBuf) -> Self {
-        self.adapters.retain(|a|a.name()!="pi");
-        self.adapters.push(Box::new(PiAdapter::new(Some(root.join("sessions")))));
-        self.pi_agent_dir=Some(root);
-        self
-    }
-    fn pi_request_in(
-        pi_agent_dir: &Option<PathBuf>,
-        session: &str,
-        method: &str,
-        params: Value,
-    ) -> Result<Value> {
-        let dir = pi_agent_dir.as_deref().ok_or("pi_extension_unavailable")?;
-        let socket = crate::pi::extension_socket_at(dir, session)?;
-        crate::pi::extension_request_at(&socket, method, params)
-    }
-    fn pi_request(&self, session: &str, method: &str, params: Value) -> Result<Value> {
-        Self::pi_request_in(&self.pi_agent_dir, session, method, params)
-    }
-    fn pi_history_page(
-        pi_agent_dir: &Option<PathBuf>,
-        session: &str,
-        instance_id: &str,
-        ext_cursor: &str,
-    ) -> Result<(Vec<Value>, bool, Option<String>)> {
-        let reply = Self::pi_request_in(
-            pi_agent_dir,
-            session,
-            "history",
-            json!({
-                "expect": { "session_id": session, "instance_id": instance_id },
-                "before": ext_cursor,
-            }),
-        )
-        .map_err(|code| if code == "stale" { "stale_cursor" } else { code })?;
-        if reply["protocol"].as_u64() != Some(1)
-            || reply["session_id"].as_str() != Some(session)
-            || reply["instance_id"].as_str() != Some(instance_id)
-        {
-            return Err("invalid_pi_response");
-        }
-        let raw_entries = reply["entries"].as_array().ok_or("invalid_pi_response")?;
-        let has_more = reply["has_more"].as_bool().ok_or("invalid_pi_response")?;
-        let next_before = match reply.get("before") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) if !s.is_empty() && s.len() <= 512 => Some(s.as_str()),
-            _ => return Err("invalid_pi_response"),
-        };
-        if has_more
-            && (raw_entries.is_empty()
-                || next_before.is_none()
-                || next_before == Some(ext_cursor))
-        {
-            return Err("invalid_pi_response");
-        }
-        Ok((raw_entries.clone(), has_more, next_before.map(str::to_owned)))
-    }
-    fn load_pi_older(
-        pi_agent_dir: &Option<PathBuf>,
-        watch: &mut Watch,
-        want: usize,
-    ) -> Result<usize> {
-        let mut added = 0;
-        let Some(identity) = watch.identity.as_ref() else {
-            return Err("timeline_unavailable");
-        };
-        let session = identity.native_session_id.clone();
-        let instance_id = identity
-            .native_instance_id
-            .as_deref()
-            .ok_or("pi_extension_unavailable")?;
-        while watch.follower.has_unread_older() && watch.follower.older().len() < want {
-            if added > 0 {
-                break;
-            }
-            let ext_cursor = watch
-                .follower
-                .pi_older_cursor()
-                .ok_or("stale_cursor")?
-                .to_owned();
-            let (raw_entries, has_more, next_before) = Self::pi_history_page(
-                pi_agent_dir, &session, instance_id, &ext_cursor,
-            )?;
-            added += watch
-                .follower
-                .prepend_pi_older(&raw_entries, has_more, next_before.as_deref(), &session)?;
-        }
-        Ok(added)
     }
     pub fn with_cursor_catalog_file(mut self, file: PathBuf) -> Self {
         self.cursor_catalog_file = Some(file);
@@ -616,54 +517,7 @@ impl Service {
         watch.agent = pane.agent.clone();
         let agent = pane.agent.as_deref().ok_or("unsupported_agent")?;
         let adapter = self.adapter_for(agent).ok_or("unsupported_agent")?;
-        let (session, file, pi_state) = if adapter.name() == "pi" {
-            let (session, file, path) = adapter.resolve_pi_live(pane)?;
-            let same_source = watch.identity.as_ref().is_some_and(|identity| {
-                identity.agent == "pi"
-                    && identity.terminal_id == pane.terminal_id
-                    && identity.native_session_id == session
-            }) && watch.pi_state.as_ref().and_then(|state| state["session_file"].as_str()) == path.to_str();
-            let state = self.pi_request(&session, "state", json!({})).map_err(|code| {
-                if code == "pi_extension_unavailable" && same_source {
-                    PI_TRANSPORT_DELAYED
-                } else {
-                    code
-                }
-            })?;
-            if state["protocol"].as_u64() != Some(1) || state["session_id"].as_str() != Some(session.as_str())
-                || state["instance_id"].as_str().is_none_or(|v| v.is_empty() || v.len() > 128)
-                || !state["entries"].is_array()
-            { return Err("invalid_pi_response"); }
-            if state["capabilities"]["history"] == true {
-                let has_more = state["has_more"].as_bool().ok_or("invalid_pi_response")?;
-                let before = match state.get("before") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(s)) if !s.is_empty() && s.len() <= 512 => Some(s.as_str()),
-                    _ => return Err("invalid_pi_response"),
-                };
-                if has_more
-                    && (before.is_none()
-                        || state["entries"].as_array().is_none_or(|a| a.is_empty()))
-                {
-                    return Err("invalid_pi_response");
-                }
-            }
-            if state["session_file"].as_str() != path.to_str() { return Err("session_mismatch"); }
-            // Rewalk after the extension response: reject parent substitutions,
-            // invalid newly persisted files, and any source/session swap.
-            let (current_session, current_file, current_path) = adapter.resolve_pi_live(pane)?;
-            if current_session != session || current_path != path { return Err("session_mismatch"); }
-            if let (Some(before), Some(after)) = (&file, &current_file) {
-                use std::os::unix::fs::MetadataExt;
-                let before = before.metadata().map_err(|_| "transcript_unavailable")?;
-                let after = after.metadata().map_err(|_| "transcript_unavailable")?;
-                if before.dev() != after.dev() || before.ino() != after.ino() { return Err("session_mismatch"); }
-            } else if file.is_some() { return Err("session_mismatch"); }
-            (session, current_file, Some(state))
-        } else {
-            let (session, file) = adapter.resolve_and_open(pane)?;
-            (session, Some(file), None)
-        };
+        let (session, file) = adapter.resolve_and_open(pane)?;
         if pane.terminal_id.is_empty()
             || pane.terminal_id.len() > 256
             || pane.agent_status.len() > 256
@@ -675,7 +529,6 @@ impl Service {
             terminal_id: pane.terminal_id.clone(),
             agent: adapter.name().into(),
             native_session_id: session.clone(),
-            native_instance_id: pi_state.as_ref().and_then(|s|s["instance_id"].as_str().map(str::to_owned)),
         };
         if watch.identity.as_ref() != Some(&identity) {
             watch.follower = adapter.new_follower(self.include_content);
@@ -685,7 +538,6 @@ impl Service {
             watch.model_override = None;
             watch.approval_cache = None;
             watch.question_cache = None;
-            watch.pi_dialog = None;
         }
         if pane.agent_status != "blocked" || identity.agent == "antigravity_cli" {
             watch.approval_cache = None;
@@ -697,65 +549,19 @@ impl Service {
         let approval_file = if identity.agent == "antigravity_cli"
             || (identity.agent == "cursor" && (self.include_approvals || self.include_questions))
             || ((self.include_approvals || self.include_questions) && pane.agent_status == "blocked") {
-            file.as_ref().and_then(|f| f.try_clone().ok())
+            file.try_clone().ok()
         } else {
             None
         };
-        let model_file = if self.include_model_control { file.as_ref().and_then(|f| f.try_clone().ok()) } else { None };
-        if let Some(state) = &pi_state {
-            let (has_more, before) = if state["capabilities"]["history"] == true {
-                (
-                    state["has_more"].as_bool().unwrap_or(false),
-                    state["before"].as_str(),
-                )
-            } else {
-                (false, None)
-            };
-            let mut entries = state["entries"].as_array().ok_or("invalid_pi_response")?.clone();
-            let mut joined_more = has_more;
-            let mut joined_before = before.map(str::to_owned);
-            if watch.identity.as_ref() == Some(&identity) && watch.follower.pi_anchor().is_some() {
-                let original = entries.clone();
-                while joined_more && !watch.follower.pi_window_continues(&entries, joined_before.as_deref(), &session) {
-                    let cursor = joined_before.as_deref().ok_or("invalid_pi_response")?;
-                    let (page, more, next) = Self::pi_history_page(
-                        &self.pi_agent_dir, &session,
-                        identity.native_instance_id.as_deref().ok_or("pi_extension_unavailable")?, cursor,
-                    ).map_err(|code| match code {
-                        "stale_cursor" => "source_changing",
-                        "pi_extension_unavailable" => PI_TRANSPORT_DELAYED,
-                        _ => code,
-                    })?;
-                    if entries.len() + page.len() > 100_000 {
-                        return Err("transcript_identity_limit");
-                    }
-                    entries.splice(0..0, page);
-                    joined_more = more;
-                    joined_before = next;
-                }
-                if !watch.follower.pi_window_continues(&entries, joined_before.as_deref(), &session) {
-                    entries = original;
-                    joined_more = has_more;
-                    joined_before = before.map(str::to_owned);
-                }
-            }
-            watch.follower.refresh_pi_window(
-                &entries, joined_more, joined_before.as_deref(), &session,
-            )?;
-            watch.pi_state = Some(state.clone());
-        } else {
-            watch.pi_state = None;
-            refresh(&mut watch.follower, file.ok_or("transcript_unavailable")?, &session)?;
-        }
+        let model_file = if self.include_model_control { file.try_clone().ok() } else { None };
+        refresh(&mut watch.follower, file, &session)?;
         let reset = watch.identity.as_ref() != Some(&identity)
             || watch.unavailable.is_some()
             || watch.follower.generation != watch.generation;
         Ok(PollOutcome {
             identity,
             reset,
-            status: pi_state.as_ref().map(|s| {
-                if !s["pending"].is_null() { "blocked" } else { s["status"].as_str().unwrap_or("unknown") }
-            }).unwrap_or(&pane.agent_status).to_owned(),
+            status: pane.agent_status.clone(),
             approval_file,
             model_file,
         })
@@ -776,15 +582,12 @@ impl Service {
         let mut pending = None;
         let mut preserve_pending = false;
         match self.poll_inner(&mut watch, &mut refresh) {
-            Err(code @ ("source_changing" | PI_TRANSPORT_DELAYED))
+            Err("source_changing")
                 if watch.identity.is_some() && watch.unavailable.is_none() =>
             {
                 preserve_pending = true;
                 watch.source_changing_count += 1;
-                // Keep the verified generation while a Pi request fails to
-                // reach the same source. Recovery still checks runtime identity
-                // and branch continuity before publishing updates.
-                if !watch.delayed && (code == PI_TRANSPORT_DELAYED || watch.source_changing_count >= 10) {
+                if !watch.delayed && watch.source_changing_count >= 10 {
                     watch.delayed = true;
                     let identity = watch.identity.clone().unwrap();
                     let status = watch.status.clone();
@@ -873,7 +676,6 @@ impl Service {
                     watch.question_cache = None;
                     // The snapshot clears iOS's pending dialog. Re-emit even
                     // when the native dialog itself has not changed.
-                    watch.pi_dialog = None;
                     self.generation += 1;
                 }
                 let status = if identity.agent == "antigravity_cli" {
@@ -932,28 +734,16 @@ impl Service {
                     }
                     status
                 };
-                let is_pi_window = watch.follower.agent_type == crate::follower::AgentType::Pi;
                 if reset
                     && watch.follower.has_unread_older()
-                    && (if is_pi_window {
-                        watch.follower.transcript.entries.is_empty()
-                    } else {
-                        watch.follower.transcript.entries.len() < crate::follower::PAGE
-                    })
+                    && watch.follower.transcript.entries.len() < crate::follower::PAGE
                 {
                     // A tail of mostly skipped/metadata records would open nearly
                     // empty: fill the first page from older batches. If that read
                     // fails the page stays short and still reports has_more; the
                     // history request that pages back returns the error.
                     let want = crate::follower::PAGE - watch.follower.transcript.entries.len();
-                    if is_pi_window {
-                        // Snapshot needs identity set transiently while pulling older Pi records.
-                        let saved = watch.identity.replace(identity.clone());
-                        let _ = Self::load_pi_older(&self.pi_agent_dir, &mut watch, want);
-                        watch.identity = saved;
-                    } else {
-                        let _ = watch.follower.load_older(want);
-                    }
+                    let _ = watch.follower.load_older(want);
                 }
                 // Older entries that later records updated (a result for a
                 // call past the live list). They go out as update-only
@@ -966,15 +756,9 @@ impl Service {
                 } else {
                     watch.follower.older().iter().filter(|e| revised.binary_search(&e.id).is_ok()).cloned().collect()
                 };
-                let inserted = if is_pi_window {
-                    std::mem::take(&mut watch.follower.transcript.spilled)
-                } else {
-                    Vec::new()
-                };
                 let data = &watch.follower.transcript;
                 // Tail-first followers keep entries past retention as older
                 // batches the phone can page back to, so they are not deletions.
-                // Pi live streaming temporary rows still evict normally once replaced.
                 let older_ids: std::collections::HashSet<&str> =
                     watch.follower.older().iter().map(|e| e.id.as_str()).collect();
                 let evicted: Vec<_> = if watch.follower.windowed() {
@@ -1017,20 +801,9 @@ impl Service {
                         body["model"] = model_control::agy_model_value(&id, &catalog);
                         body["effort"] = json!(effort);
                     }
-                    if let Some(state)=watch.pi_state.as_ref() {
-                        body["model"] = state["model"].clone();
-                        body["effort"] = state["model"]["effort"].clone();
-                    }
                     self.event(out, "timeline.snapshot", body)?;
                 } else {
-                    let entry_order: Vec<&str> = if is_pi_window {
-                        data.entries.iter().map(|entry| entry.id.as_str()).collect()
-                    } else {
-                        Vec::new()
-                    };
-                    let update_budget = (MAX_RECORD / 2).min(
-                        MAX_RECORD.saturating_sub(serde_json::to_vec(&entry_order)?.len() + 4096),
-                    );
+                    let update_budget = MAX_RECORD / 2;
                     // (is a `revised` row, entry)
                     let changed: Vec<(bool, Entry)> = revised
                         .into_iter()
@@ -1071,10 +844,6 @@ impl Service {
                             if !revisions.is_empty() {
                                 body["revised"] = json!(revisions);
                             }
-                            if !entry_order.is_empty() {
-                                body["entry_order"] = json!(entry_order);
-                                body["has_more"] = json!(!watch.follower.older().is_empty() || watch.follower.has_unread_older());
-                            }
                             body
                         };
                         let mut batch = Vec::new();
@@ -1097,21 +866,6 @@ impl Service {
                         let body = update(&batch, &revisions, &evictions);
                         self.event(out, "timeline.updated", body)?;
                     }
-                    let mut end = inserted.len();
-                    while end > 0 {
-                        let mut body = page(&inserted, end);
-                        let start = end - body["entries"].as_array().map_or(0, Vec::len);
-                        let following = inserted.get(end).or_else(|| data.entries.first());
-                        let order: Vec<&str> = inserted[start..end].iter()
-                            .chain(following)
-                            .map(|entry| entry.id.as_str()).collect();
-                        body["entry_order"] = json!(order);
-                        body["identity"] = json!(identity);
-                        body["generation"] = json!(self.generation);
-                        body["agent_status"] = json!(status);
-                        self.event(out, "timeline.updated", body)?;
-                        end = start;
-                    }
                 }
                 watch.unknown_records = data.unknown_records;
                 watch.dropped_entries = data.dropped_entries;
@@ -1123,33 +877,12 @@ impl Service {
                 watch.last_daemon_status = None;
                 watch.generation = watch.follower.generation;
                 if self.include_model_control {
-                    if identity.agent == "pi" { self.update_pi_model(out,&mut watch)?; }
-                    else { self.update_model(out, &mut watch, model_file)?; }
+                    self.update_model(out, &mut watch, model_file)?;
                 }
             }
         }
         if (self.include_approvals || self.include_questions) && !preserve_pending {
             self.update_pending(out, &mut watch, pending)?;
-        }
-        if !preserve_pending && let Some(state) = watch.pi_state.as_ref() {
-            let dialog = state.get("pending").filter(|value| !value.is_null()).cloned();
-            if dialog != watch.pi_dialog {
-                if let Some(dialog) = &dialog {
-                    let mut data = dialog.clone();
-                    data["identity"] = serde_json::to_value(watch.identity.as_ref()).unwrap_or(Value::Null);
-                    data["generation"] = json!(self.generation);
-                    data["request_id"] = data["id"].clone();
-                    if let Some(options)=data.get("options").cloned() {
-                        data["dialog_options"]=options;
-                        data.as_object_mut().map(|object|object.remove("options"));
-                    }
-                    data.as_object_mut().map(|object|object.remove("id"));
-                    self.event(out, "pi.dialog", data)?;
-                } else if let Some(previous) = &watch.pi_dialog {
-                    self.event(out, "pi.dialog.cleared", json!({"identity":watch.identity,"generation":self.generation,"request_id":previous["id"]}))?;
-                }
-                watch.pi_dialog = dialog;
-            }
         }
         self.watch = Some(watch);
         Ok(())
@@ -1417,16 +1150,6 @@ impl Service {
             watch.pending = Some(new);
         }
         Ok(())
-    }
-    fn update_pi_model(&mut self, out: &mut impl Write, watch: &mut Watch) -> io::Result<()> {
-        let (Some(identity),Some(state))=(watch.identity.clone(),watch.pi_state.as_ref()) else {return Ok(());};
-        let Some(id)=state["model"]["id"].as_str() else {return Ok(());};
-        let effort=state["model"]["effort"].as_str().map(str::to_owned);
-        let observed=(id.to_owned(),effort.clone());
-        if watch.last_model.as_ref()==Some(&observed) {return Ok(());}
-        watch.last_model=Some(observed);
-        let model=state["model"].clone();
-        self.event(out,"model.updated",json!({"identity":identity,"generation":self.generation,"model":model,"effort":effort}))
     }
     fn update_model(
         &mut self,
@@ -1960,60 +1683,6 @@ impl Service {
         let mut result = result;
         if agent == "antigravity_cli" && let Some(id) = result["applied"]["model"]["id"].as_str() {
             result["applied"]["model"] = model_control::agy_model_value(id, &self.agy_catalog()?);
-        }
-        Ok(result)
-    }
-    fn pi_action(&self, method: &str, params: &Value) -> Result<Value> {
-        let watch = self.watch.as_ref().ok_or("not_watching")?;
-        let identity = watch.identity.as_ref().filter(|i| i.agent == "pi").ok_or("unsupported_agent")?;
-        if params["pane_id"].as_str() != Some(identity.pane_id.as_str())
-            || params["expect"]["identity"] != serde_json::to_value(identity).map_err(|_|"stale")?
-            || params["expect"]["generation"].as_u64() != Some(self.generation)
-        { return Err("stale"); }
-        if watch.delayed { return Err("pi_extension_unavailable"); }
-        let state = watch.pi_state.as_ref().ok_or("pi_extension_unavailable")?;
-        if !matches!(method,"prompt"|"cancel"|"dialog.respond"|"model.set") { return Err("unsupported_capability"); }
-        if method == "model.set"
-            && (params["expect"]["model"] != state["model"]["id"]
-                || params["expect"]["effort"] != state["model"]["effort"])
-        { return Err("stale"); }
-        let snapshot = self.client.snapshot().map_err(|_| "stale")?;
-        let pane = snapshot.panes.iter().find(|p| p.pane_id == identity.pane_id).ok_or("stale")?;
-        if pane.terminal_id != identity.terminal_id || pane.agent.as_deref() != Some("pi") { return Err("stale"); }
-        let adapter = self.adapter_for("pi").ok_or("stale")?;
-        let (session, _, path) = adapter.resolve_pi_live(pane).map_err(|_| "stale")?;
-        if session != identity.native_session_id || state["session_file"].as_str() != path.to_str() { return Err("stale"); }
-        let mut extension_params = params.clone();
-        extension_params.as_object_mut().ok_or("invalid_request")?.remove("pane_id");
-        extension_params.as_object_mut().unwrap().remove("expect");
-        extension_params["expect"] = json!({"session_id":identity.native_session_id,
-            "instance_id":identity.native_instance_id,"revision":state["revision"]});
-        let result = self.pi_request(&identity.native_session_id, method, extension_params)?;
-        // Earlier loaded Pi runtimes acknowledge model.set with applied:true
-        // only, after verifying the native model/thinking pair. Accept that
-        // schema only when it describes the requested result; never resend.
-        let legacy_model_applied = method == "model.set"
-            && result.get("confirmed").is_none()
-            && result["applied"] == true
-            && result["model"]["id"].as_str().is_some()
-            && result["model"]["id"].as_str()
-                == params["model"].as_str().or(state["model"]["id"].as_str())
-            && result["model"]["effort"].is_string()
-            && params["effort"].as_str().is_none_or(|effort|
-                result["model"]["effort"].as_str() == Some(effort));
-        if result["confirmed"] != true && result["accepted"] != true && !legacy_model_applied {
-            return Err("unconfirmed");
-        }
-        let mut result=result;
-        result["confirmed"]=json!(true);
-        if let Some(request_id)=params["request_id"].as_str(){result["request_id"]=json!(request_id);}
-        if method=="model.set" {
-            // Model controls validate the same session envelope as model.status.
-            result["identity"] = serde_json::to_value(identity).map_err(|_| "invalid_pi_response")?;
-            result["generation"] = json!(self.generation);
-            let model=result["model"].clone();
-            let effort=model["effort"].clone();
-            result["applied"]=json!({"model":model,"effort":effort});
         }
         Ok(result)
     }
@@ -2771,7 +2440,7 @@ impl Service {
             }
             let identity = Identity {
                 pane_id, terminal_id: pane.terminal_id.clone(), agent: "cursor".into(),
-                native_session_id: reference.value.clone(), native_instance_id: None,
+                native_session_id: reference.value.clone(),
             };
             self.cursor_ready_with(&identity, false, false)?;
             self.client.agent_prompt(&identity.pane_id, text).map_err(|_| "prompt_unconfirmed")?;
@@ -2979,7 +2648,7 @@ impl Service {
             let codex_available = self.adapter_for("codex").is_some_and(|a| a.is_available());
             return Self::write(
                 out,
-                &json!({"id":id,"result":{"protocol":1,"bridge_version":env!("CARGO_PKG_VERSION"),"epoch":self.epoch,"capabilities":{"agy":self.adapter_for("agy").is_some_and(|a| a.is_available()),"pi":self.adapter_for("pi").is_some_and(|a|a.is_available()),"cursor":self.adapter_for("cursor").is_some_and(|a| a.is_available()),"cursor_prompts":self.adapter_for("cursor").is_some_and(|a| a.is_available()),"claude_timeline":claude_available,"record_content":true,"codex_timeline":codex_available,"codex_daemon_config":true,"codex_daemon_stop":true,"pi_extension_install":true,"git":false,"prompts":false,"approvals":true,"questions":true,"model_control":true,"routed_hosts":false}}}),
+                &json!({"id":id,"result":{"protocol":1,"bridge_version":env!("CARGO_PKG_VERSION"),"epoch":self.epoch,"capabilities":{"agy":self.adapter_for("agy").is_some_and(|a| a.is_available()),"cursor":self.adapter_for("cursor").is_some_and(|a| a.is_available()),"cursor_prompts":self.adapter_for("cursor").is_some_and(|a| a.is_available()),"claude_timeline":claude_available,"record_content":true,"codex_timeline":codex_available,"codex_daemon_config":true,"codex_daemon_stop":true,"git":false,"prompts":false,"approvals":true,"questions":true,"model_control":true,"routed_hosts":false}}}),
             );
         }
         if !self.initialized {
@@ -3000,19 +2669,7 @@ impl Service {
                 *self.agy_catalog_error.borrow_mut() = None;
                 *self.codex_catalog_error.borrow_mut() = None;
                 self.poll_with_refresh(out, refresh)?;
-                let result = if self.watch.as_ref().and_then(|w|w.identity.as_ref()).is_some_and(|i|i.agent=="pi") {
-                    self.watch.as_ref().filter(|w| !w.delayed).and_then(|w|w.pi_state.as_ref()).map(|s| {
-                        let current=s["model"]["id"].as_str();
-                        let efforts=s["models"].as_array().and_then(|models|models.iter()
-                            .find(|model|model["id"].as_str()==current))
-                            .and_then(|model|model["efforts"].as_array()).cloned().unwrap_or_default();
-                        json!({
-                            "identity":self.watch.as_ref().and_then(|w|w.identity.clone()),"generation":self.generation,"agent":"pi",
-                            "model":s["model"],"effort":s["model"]["effort"],"models":s["models"],
-                            "efforts":efforts,"catalog":{"source":"extension","fresh":true,"complete":true,"cliVersion":s["version"]}
-                        })
-                    }).ok_or("pi_extension_unavailable")
-                } else { self.model_status() };
+                let result = self.model_status();
                 match result {
                     Ok(result) => Self::write(out, &json!({"id":id,"result":result})),
                     Err(code) => Self::error(out, id, code),
@@ -3030,22 +2687,13 @@ impl Service {
             }
             "model.set" => {
                 self.poll_with_refresh(out, refresh)?;
-                let is_pi=self.watch.as_ref().and_then(|w|w.identity.as_ref()).is_some_and(|i|i.agent=="pi");
-                let result=if is_pi {self.pi_action("model.set",params)} else {self.model_set(params)};
+                let result = self.model_set(params);
                 match result {
                     Ok(result) => {
                         Self::write(out, &json!({"id":id,"result":result}))?;
                         self.poll(out)
                     }
                     Err(code) => Self::write(out, &json!({"id":id,"error":{"code":code}})),
-                }
-            }
-            "pi.prompt" | "pi.cancel" | "pi.dialog.respond" => {
-                self.poll_with_refresh(out, refresh)?;
-                let method=method.strip_prefix("pi.").unwrap_or(method);
-                match self.pi_action(method,params) {
-                    Ok(result) => { Self::write(out,&json!({"id":id,"result":result}))?; self.poll(out) }
-                    Err(code) => Self::error(out,id,code),
                 }
             }
             "watch" => {
@@ -3081,8 +2729,6 @@ impl Service {
                     model_stamp: None,
                     last_model: None,
                     model_override: None,
-                    pi_state: None,
-                    pi_dialog: None,
                 });
                 Self::write(out, &json!({"id":id,"result":{"watching":pane}}))?;
                 self.poll(out)
@@ -3156,7 +2802,7 @@ impl Service {
                     }
                     _ => {
                         // Before the live list: page through older batches,
-                        // loading the next one from disk or the Pi extension when this runs short.
+                        // loading the next one from disk when this runs short.
                         let mut before = match live {
                             Some(_) => watch.follower.older().len(),
                             None => match cursor.and_then(|id| watch.follower.older().iter().position(|e| e.id == id)) {
@@ -3167,11 +2813,7 @@ impl Service {
                         if before < crate::follower::PAGE && watch.follower.has_unread_older() {
                             let loaded = watch.follower.older().len();
                             let want = loaded + crate::follower::PAGE - before;
-                            let load_result = if watch.follower.agent_type == crate::follower::AgentType::Pi {
-                                Self::load_pi_older(&self.pi_agent_dir, watch, want)
-                            } else {
-                                watch.follower.load_older(want)
-                            };
+                            let load_result = watch.follower.load_older(want);
                             if let Err(code) = load_result {
                                 return Self::error(out, id, code);
                             }
@@ -3480,7 +3122,6 @@ mod tests {
     include!("service_question_response_tests.rs");
     include!("service_response_tests.rs");
     include!("service_model_tests.rs");
-    include!("service_pi_tests.rs");
     fn cleanup(service: &Service, root: PathBuf) {
         // Wake and terminate the fixture thread without a valid request.
         drop(std::os::unix::net::UnixStream::connect(&service.client.socket).unwrap());

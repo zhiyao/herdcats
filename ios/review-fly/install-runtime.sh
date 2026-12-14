@@ -42,14 +42,11 @@ fetch_verified "https://github.com/earendil-works/pi/releases/download/v${PI_VER
     "$pi_asset" "$pi_sha"
 review_release="https://github.com/zhiyao/herdcats/releases/download/herdcats-bridge-v${HERDCATS_BRIDGE_VERSION}"
 fetch_verified "$review_release/$bridge_asset" "$bridge_asset" "$bridge_sha"
-fetch_verified "$review_release/herdcats-pi-extension.tar.gz" \
-    herdcats-pi-extension.tar.gz "$PI_EXTENSION_SHA256"
 
 install -m 755 "$herdr_asset" /usr/local/bin/herdr
 tar -xzf "$pi_asset" -C /opt
 ln -s /opt/pi/pi /usr/local/bin/pi
-install -d "$review_bundle/bin" "$review_bundle/extensions"
+install -d "$review_bundle/bin"
 install -m 755 "$bridge_asset" "$review_bundle/bin/herdcats-bridge"
 ln -s "$review_bundle/bin/herdcats-bridge" /usr/local/bin/herdcats-bridge
-tar -xzf herdcats-pi-extension.tar.gz -C "$review_bundle/extensions"
 sh "$review_bundle/scripts/verify-runtime.sh"

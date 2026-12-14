@@ -22,8 +22,8 @@ These are unaltered app UI captures using the app's built-in simulator
 fixtures, not mockups or private conversations. Fixtures demonstrate the
 current views; they do not certify a live SSH connection or a published
 Bridge release. At capture time, the pinned installer supplied Bridge 0.3.0 for Claude
-and Codex. The current app pins Bridge 0.5.0 with Claude, Codex, Agy, Pi, and
-Cursor support; Pi requires its separately enabled extension.
+and Codex. See the [Bridge setup metadata](../../bridge/setup.json) for current
+installer compatibility.
 
 Device: iPhone 17 Pro simulator, iOS 27.0. Original PNGs are 1206 × 2622.
 Website copies are 600 × 1304 WebP images, resized with Lanczos and encoded
